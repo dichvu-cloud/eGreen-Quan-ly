@@ -38381,12 +38381,35 @@ W.V779Fast = { clear: clear, _memo: function () { return Object.keys(memo).lengt
     + '.v781-bar select{border:1.5px solid #cbd5e1;border-radius:6px;padding:2px 6px;font-size:12px}'
     + '.v781-stat{color:#475569}.v781-stat .w{color:#b45309;font-weight:700}'
     + '.v781-stk{display:block;margin-top:3px;font-size:11px;line-height:1.35;color:#475569}'
+    + '.v803-chip{display:inline-block;margin:3px 4px 0 0;padding:2px 8px;border:1px solid #16a34a;background:#f0fdf4;color:#14532d;border-radius:999px;font-size:11px;cursor:pointer;max-width:100%;text-align:left}.v803-chip:hover{background:#dcfce7}.v803-chip .sc{font-weight:700;margin-left:4px}.v803-pk{display:inline-block;margin:3px 4px 0 0;padding:2px 8px;border:1px solid #1d4ed8;background:#eff6ff;color:#1e3a8a;border-radius:999px;font-size:11px;cursor:pointer}.v803-pk:hover{background:#dbeafe}.v803-sg{display:block;margin-top:2px}'
     + '.v781-stk b{font-variant-numeric:tabular-nums}.v781-stk .ok{color:#166534;font-weight:700}.v781-stk .lo{color:#b45309;font-weight:700}.v781-stk .bad{color:#b91c1c;font-weight:700}.v781-stk .no{color:#9a3412}';
   D.head.appendChild(css);
 
-  function badgeHtml(d, need) {
+  /* V803: gợi ý mã Misa gần giống nhất cho dòng chưa ghép (tìm ngay trên máy, không gọi mạng) + nút chọn tay */
+  var SGC = {}, SGLOAD = false;
+  function suggestFor(x) {
+    var M = MXr(); if (!M) return null;
+    if (!M.cat || !M.cat.idx) { if (!SGLOAD && M.loadCatalog) { SGLOAD = true; Promise.resolve(M.loadCatalog()).then(function () { try { if (window.V781Stock) window.V781Stock.kick(); } catch (e) { } }, function () { }); } return null; }
+    if (M.cat.noData) return [];
+    var nm = nameOf(x.p), key = (M.cat.at || '') + '|' + nm; if (SGC[key]) return SGC[key];
+    var res = []; try { res = MISA754.search(M.cat.idx, nm, { mode: 'map', limit: 3, minScore: 0.4 }); } catch (e) { res = []; }
+    return (SGC[key] = res);
+  }
+  function unmappedHtml(x) {
+    var h = '<span class="no">⚠ chưa có mã Misa — chưa biết tồn</span>';
+    if (!x) return h;
+    var sg = suggestFor(x), M = MXr();
+    if (sg === null) return h + ' <span class="no">· đang nạp danh mục Misa…</span>';
+    h += '<span class="v803-sg">';
+    sg.forEach(function (r) {
+      h += '<button type="button" class="v803-chip" data-v803="chip" data-sku="' + esc(r.rec.sku) + '" title="' + esc(r.rec.sku + ' — ' + r.rec.ten + (M && M.tonText ? ' · ' + M.tonText(r.rec) : '')) + '">✔ ' + esc(r.rec.sku) + ' · ' + esc(String(r.rec.ten).length > 40 ? String(r.rec.ten).slice(0, 40) + '…' : r.rec.ten) + '<span class="sc">' + Math.round(r.score * 100) + '%</span></button>';
+    });
+    h += '<button type="button" class="v803-pk" data-v803="pick">🔎 ' + (sg.length ? 'Tìm mã khác' : 'Chọn mã Misa') + '</button></span>';
+    return h;
+  }
+  function badgeHtml(d, need, x) {
     if (!d) return '<span class="no">… đang tải tồn Misa</span>';
-    if (!d.sku) return '<span class="no">⚠ chưa có mã Misa — chưa biết tồn</span>';
+    if (!d.sku) return unmappedHtml(x);
     var tt = d.thucTe, h = '📦 Misa <b>' + fmt(d.ton) + '</b>' + (d.cam ? ' · đang cầm <b>' + fmt(d.cam) + '</b>' : '') + (d.cho ? ' · chờ ghi <b>' + fmt(d.cho) + '</b>' : '') + ' → thực tế <b>' + fmt(tt) + '</b>';
     if (need > 0 && tt != null) {
       var sh = Math.round((need - tt) * 1000) / 1000;
@@ -38394,11 +38417,11 @@ W.V779Fast = { clear: clear, _memo: function () { return Object.keys(memo).lengt
     }
     return h;
   }
-  function putBadge(row, d, need) {
+  function putBadge(row, d, need, x) {
     if (!row) return;
     var old = row.querySelector('.v781-stk'); if (old) old.remove();
     var host = row.querySelector('.v58-main') || row.firstElementChild || row, sp = D.createElement('span'); sp.className = 'v781-stk';
-    sp.innerHTML = badgeHtml(d, need); host.appendChild(sp);
+    sp.innerHTML = badgeHtml(d, need, x); host.appendChild(sp);
   }
   function statHtml(r) {
     var h = [];
@@ -38430,9 +38453,9 @@ W.V779Fast = { clear: clear, _memo: function () { return Object.keys(memo).lengt
       its.forEach(function (x, i) {
         if (!x.row) return;
         var d = S.rows ? S.rows[x.k] : null; if (S.rows && d === undefined) d = null;
-        var cur = x.row.querySelector('.v781-stk'), want = badgeHtml(d, x.need);
+        var cur = x.row.querySelector('.v781-stk'), want = badgeHtml(d, x.need, x);
         if (cur && cur.__h === want) return;
-        putBadge(x.row, d, x.need); var n = x.row.querySelector('.v781-stk'); if (n) n.__h = want;
+        putBadge(x.row, d, x.need, x); var n = x.row.querySelector('.v781-stk'); if (n) n.__h = want;
       });
     }
     function fetchNow() {
@@ -38469,7 +38492,7 @@ W.V779Fast = { clear: clear, _memo: function () { return Object.keys(memo).lengt
       var ctx = cfg.ctx(), key = (S.kho || '') + '|' + (ctx.maMay || '') + '|' + its.map(function (x) { return x.k; }).join('~');
       if (key !== S.key || !S.rows) fetchNow(); else paint();
     }
-    return { schedule: schedule, S: S, tick: tick };
+    return { schedule: schedule, S: S, tick: tick, items: cfg.items, ctx: cfg.ctx };
   }
 
   /* ---------- 1) FORM LẬP PHIẾU (#pvb_selectedItems) ---------- */
@@ -38500,7 +38523,7 @@ W.V779Fast = { clear: clear, _memo: function () { return Object.keys(memo).lengt
         if (it.included === false) return;
         var row = rowsById[it.id] || (direct.length === sel.length ? direct[i] : null);
         var ma = String(it.maMisa || '').trim() || variantSku(it, ms);
-        out.push({ k: String(it.id) + '#' + nameOf(it) + '#' + ma, need: num(it.soLuongCan), row: row,
+        out.push({ id: String(it.id), k: String(it.id) + '#' + nameOf(it) + '#' + ma, need: num(it.soLuongCan), row: row,
           p: { tenVatTu: nameOf(it), tenVatTuGoc: nameOf(it), cumLinhKien: it.cumLinhKien || '', maVatTu: it.maVatTu || '', maMisa: ma, soLuongCan: it.soLuongCan } });
       });
       return out;
@@ -38530,6 +38553,61 @@ W.V779Fast = { clear: clear, _memo: function () { return Object.keys(memo).lengt
   new MutationObserver(kick).observe(D.body, { childList: true, subtree: true });
   D.addEventListener('input', function (e) { var t = e.target; if (t && t.closest && (t.closest('#pvb_selectedItems') || t.closest('#v729_edit_rows'))) kick(); }, true);
   D.addEventListener('change', function (e) { var t = e.target; if (t && t.closest && (t.closest('#pvb_selectedItems') || t.closest('#v729_edit_rows'))) kick(); }, true);
+
+  /* ---------- V803 · CHỌN MÃ MISA NGAY TẠI DÒNG VẬT TƯ ---------- */
+  function locate(btn) {
+    var isC = !!btn.closest('#pvb_selectedItems'), isE = !!btn.closest('#v729_edit_rows'); if (!isC && !isE) return null;
+    var P = isC ? PC : PE, its = P.items() || [], x = null;
+    for (var i = 0; i < its.length; i++) { if (its[i].row && its[i].row.contains(btn)) { x = its[i]; break; } }
+    return x ? { P: P, x: x, isC: isC } : null;
+  }
+  function machinesOf(L) {
+    var ms = [];
+    if (L.isC) {
+      var sel = (window.PV && window.PV.data && window.PV.data.selected) || [], it = null;
+      for (var i = 0; i < sel.length; i++) if (String(sel[i].id) === L.x.id) { it = sel[i]; break; }
+      if (it) ms = String(it.maMayXacMinh || '').split(/\s*[,;]\s*/).filter(Boolean);
+      if (!ms.length) ms = createCtx().ms || [];
+    } else ms = String((window.V781_EDIT || {}).maMay || '').split(/\s*[,;]\s*/).filter(Boolean);
+    return ms;
+  }
+  function applyPick(L, rec) {
+    var M = MXr(); if (!rec || !M) return;
+    var nm = nameOf(L.x.p), cum = L.x.p.cumLinhKien || '';
+    if (L.isC) {
+      var sel = (window.PV && window.PV.data && window.PV.data.selected) || [];
+      for (var i = 0; i < sel.length; i++) if (String(sel[i].id) === L.x.id) { sel[i].maMisa = rec.sku; sel[i].tenMisa = rec.ten; break; }   /* đi theo phiếu khi nộp (cột Mã SKU Misa) */
+    }
+    L.P.S.key = ''; L.P.schedule(30);
+    M.toast('✔ Đã chọn ' + rec.sku + ' — ' + rec.ten, 'ok');
+    var ms = machinesOf(L), ctxE = L.isC ? {} : (window.V781_EDIT || {});
+    Promise.resolve(M.api('v803PickMisa', { tenVatTu: nm, cum: cum, sku: rec.sku, maMays: ms, maPhieu: ctxE.maPhieu || '' })).then(function (r) {
+      if (!r) return;
+      try { if (r.learned || r.promoted) { if (window.EG756Sync) window.EG756Sync.markDirty(['conv']); if (window.EG755 && window.EG755.loadVariants) window.EG755.loadVariants(true); } } catch (e) { }
+      if (r.learned && r.pending) M.toast('⏳ Đã lưu cho ' + r.machines + ' máy của phiếu — chờ QTV duyệt để áp cho các phiếu khác', 'warn');
+      else if (r.learned) M.toast('💾 Đã ghi nhớ mã Misa cho ' + r.machines + ' máy của phiếu này', 'ok');
+      L.P.S.key = ''; L.P.schedule(60);
+    }).catch(function (e) { M.toast('Chọn được trên phiếu nhưng chưa ghi nhớ: ' + (e && e.message || e), 'warn'); });
+  }
+  function openPicker(L) {
+    var M = MXr(); if (!M || !M.modal || !M.suggest) { alert('Danh mục Misa chưa sẵn sàng.'); return; }
+    var nm = nameOf(L.x.p), cum = L.x.p.cumLinhKien || '';
+    var mdl = M.modal('Chọn mã Misa cho « ' + nm + ' »',
+      '<div style="font-size:12.5px;margin-bottom:8px;color:#475569">Gõ tên / mã vật tư trong Misa rồi bấm vào dòng đúng. Mã chọn sẽ được nhớ cho các máy của phiếu này.</div>'
+      + '<input type="text" id="v803-q" class="mx-in" style="width:100%;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px" value="' + esc(nm) + '" placeholder="Tên hoặc mã vật tư trong Misa…">', { wide: false });
+    var inp = mdl.body.querySelector('#v803-q');
+    M.suggest(inp, { title: 'Hàng hoá trong Misa', context: function () { return cum; }, onPick: function (rec) { mdl.close(); applyPick(L, rec); }, onNew: function (q) { mdl.close(); if (M.proposeNew) M.proposeNew({ tenWeb: q || nm, cum: cum }); } });
+    setTimeout(function () { try { inp.focus(); inp.select(); inp.dispatchEvent(new Event('input')); } catch (e) { } }, 80);
+  }
+  D.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-v803]') : null; if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var L = locate(b); if (!L) return;
+    if (b.getAttribute('data-v803') === 'chip') {
+      var M = MXr(), rec = M && M.cat && M.cat.bySku ? M.cat.bySku[MISA754.fold(b.getAttribute('data-sku'))] : null;
+      if (rec) applyPick(L, rec);
+    } else openPicker(L);
+  }, true);
   window.V781Stock = { create: PC, edit: PE, kick: kick };
 })();
 </script>
@@ -41073,5 +41151,46 @@ try { wrapPv(); wrapGs(); } catch (e) { }
 })();
 </script>
 
+
+<style id="v804-css">
+td.v804-multi{white-space:normal!important;word-break:normal;overflow-wrap:anywhere;line-height:1.5;vertical-align:top;min-width:120px;max-width:260px}
+td.v804-multi .v804-l{display:block;padding:1px 0}
+td.v804-multi .v804-l+.v804-l{border-top:1px dashed #e2e8f0;margin-top:1px}
+table.v804-t{min-width:0!important;width:100%}
+table.v804-t td,table.v804-t th{vertical-align:top}
+</style>
+<script id="v804-wrap">
+/* V804: phiếu đi nhiều trại — Mã máy / Tên trại xuống dòng, không kéo dài bảng ra ngoài màn hình */
+(function(){
+  'use strict';
+  var D=document, T=null;
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function norm(s){return String(s||'').replace(/\s+/g,' ').trim().toLowerCase();}
+  function fixTable(tb){
+    var hr=tb.tHead&&tb.tHead.rows[0]; if(!hr) return;
+    var hs=[].map.call(hr.cells,function(c){return norm(c.textContent);});
+    if(hs.indexOf('mã phiếu')<0) return;
+    var cols=[]; hs.forEach(function(h,i){ if(h==='mã máy'||h==='tên trại'||h==='trang trại') cols.push(i); });
+    if(!cols.length) return;
+    if(!tb.classList.contains('v804-t')) tb.classList.add('v804-t');
+    [].forEach.call(tb.tBodies,function(bd){ [].forEach.call(bd.rows,function(tr){
+      cols.forEach(function(i){
+        var td=tr.cells[i]; if(!td||td.getAttribute('data-v804')) return;
+        td.setAttribute('data-v804','1');
+        if(td.children.length) return;
+        var txt=td.textContent||''; var parts=txt.split(/\s*;\s*/).map(function(x){return x.trim();}).filter(Boolean);
+        if(parts.length<2) return;
+        td.classList.add('v804-multi'); td.title=parts.join('\n');
+        td.innerHTML=parts.map(function(p){return '<span class="v804-l">'+esc(p)+'</span>';}).join('');
+      });
+    }); });
+  }
+  function run(){ try{ [].forEach.call(D.querySelectorAll('table'),fixTable); }catch(e){ console.warn('[V804]',e); } }
+  function sched(){ clearTimeout(T); T=setTimeout(run,100); }
+  try{ new MutationObserver(sched).observe(D.body||D.documentElement,{childList:true,subtree:true}); }catch(e){}
+  if(D.readyState!=='loading') sched(); else D.addEventListener('DOMContentLoaded',sched);
+  window.V804={run:run};
+})();
+</script>
 </body>
 </html>
