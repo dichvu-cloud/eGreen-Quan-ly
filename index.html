@@ -24439,6 +24439,33 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
 .cb-u .cb-th{display:inline-block;width:92px;height:92px;object-fit:cover;border-radius:9px;margin:0 6px 6px 0;border:2px solid rgba(255,255,255,.55)}
 .cb-u .cb-imgn{display:block;font-size:11.5px;opacity:.9;margin-bottom:4px}
 #cbPanel.cb-drop{outline:3px dashed #16a05e;outline-offset:-6px}
+/* V805 · lịch sử trò chuyện */
+#cbPanel.cb-open.cb-max{z-index:3100 !important}
+.cb-side{position:absolute;left:0;bottom:0;top:52px;width:264px;max-width:86%;z-index:6;display:none;flex-direction:column;background:#f8faf9;border-right:1px solid var(--bd,#e2e8f0);box-shadow:6px 0 18px rgba(0,0,0,.14)}
+#cbPanel.cb-hist .cb-side{display:flex}
+#cbPanel.cb-dock .cb-side{box-shadow:none;max-width:264px}
+#cbPanel.cb-dock.cb-hist>.cb-body,#cbPanel.cb-dock.cb-hist>.cb-ft,#cbPanel.cb-dock.cb-hist>.cb-imgs,#cbPanel.cb-dock.cb-hist>.cb-warn{margin-left:264px}
+.cb-side-top{padding:10px 10px 6px;display:flex;flex-direction:column;gap:7px;flex:none}
+.cb-new{background:#0d6e3f;color:#fff;border:0;border-radius:10px;padding:9px 11px;font:inherit;font-weight:600;cursor:pointer;text-align:left}
+.cb-new:hover{background:#16a05e}
+.cb-side input{border:1.5px solid var(--bd,#e2e8f0);border-radius:10px;padding:7px 10px;font:inherit;font-size:12.5px;outline:none;background:#fff;color:inherit;width:100%;box-sizing:border-box}
+.cb-side input:focus{border-color:#16a05e}
+.cb-tabs{display:flex;gap:4px;background:#eef2f0;border-radius:10px;padding:3px}
+.cb-tabs button{flex:1;border:0;background:transparent;border-radius:8px;padding:5px 4px;font:inherit;font-size:11.5px;font-weight:600;color:#475569;cursor:pointer}
+.cb-tabs button.on{background:#fff;color:#083d24;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.cb-list{flex:1;overflow-y:auto;padding:0 6px 10px}
+.cb-grp{font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;padding:10px 8px 4px}
+.cb-it{display:flex;align-items:center;gap:4px;border-radius:9px;padding:2px 3px 2px 0}
+.cb-it:hover,.cb-it.on{background:#e8f7f0}
+.cb-it>button.cb-open-it{flex:1;min-width:0;border:0;background:transparent;text-align:left;padding:6px 8px;font:inherit;font-size:12.3px;color:inherit;cursor:pointer}
+.cb-it span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cb-it small{display:block;font-size:10.3px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cb-act{border:0;background:transparent;cursor:pointer;font-size:12px;padding:4px 3px;border-radius:6px;opacity:0;flex:none}
+.cb-it:hover .cb-act,.cb-it.on .cb-act,.cb-act:focus-visible{opacity:.85}
+.cb-act:hover{background:#fff;opacity:1}
+@media (hover:none){.cb-act{opacity:.75}}
+.cb-empty{padding:14px 10px;font-size:11.8px;color:#64748b;line-height:1.5}
+.cb-hn{background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;border-radius:10px;padding:7px 10px;font-size:11.4px;line-height:1.45;margin-bottom:12px}
 </style>
 
 <script id="cbJs">
@@ -24514,7 +24541,8 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     ST.msgs = [];
     try {
       var j = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-      if (j && j.owner === who() && Array.isArray(j.msgs)) ST.msgs = j.msgs.slice(-MAXKEEP);
+      if (j && j.owner === who() && Array.isArray(j.msgs)) { ST.msgs = j.msgs.slice(-MAXKEEP); ST.cid = String(j.cid || ''); ST.foreign = j.foreign || null; }
+      else { ST.cid = ''; ST.foreign = null; }
     } catch (e){}
     ST.loadedFor = who();
   }
@@ -24543,10 +24571,146 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     }).reverse();
   }
   function save(){
-    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), msgs: slim(false) })); return; } catch (e){}
-    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), msgs: slim(true) })); } catch (e2){}
+    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), cid: ST.cid, foreign: ST.foreign, msgs: slim(false) })); return; } catch (e){}
+    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), cid: ST.cid, foreign: ST.foreign, msgs: slim(true) })); } catch (e2){}
   }
-  function wipe(){ ST.msgs = []; ST.loadedFor = ''; ST.info = null; try { sessionStorage.removeItem(KEY); } catch (e){} }
+  function wipe(){ ST.msgs = []; ST.cid = ''; ST.foreign = null; ST.loadedFor = ''; ST.info = null; HS.data = null; HS.q = ''; HS.tab = 'mine'; var q = $('cbHq'); if (q) q.value = ''; var l = $('cbList'); if (l) l.innerHTML = ''; try { sessionStorage.removeItem(KEY); } catch (e){} }
+
+  /* ============================================================================
+   *  V805 · LỊCH SỬ TRÒ CHUYỆN — lưu trên máy chủ (sheet « 81. Lịch sử chatbot »), mở lại và hỏi tiếp được ở máy nào cũng được.
+   *  Mặc định chỉ mình xem; bấm 👥 để chia sẻ cho người khác trong công ty. Hỏi tiếp cuộc của người khác = tạo bản riêng.
+   * ========================================================================== */
+  var HS = { open: false, tab: 'mine', q: '', data: null, loading: false, err: '', seq: 0, tmr: 0, push: Promise.resolve(), alias: {}, warned: false };
+  var HS_KEY = 'bdsc_cb_side_v1';
+  function hapi(a, d){ if (typeof window.pvApi !== 'function') return Promise.reject(new Error('Chưa kết nối được máy chủ.')); return window.pvApi(a, Object.assign({ token: token() }, d || {})); }
+  function newCid(){ return 'H' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function histTitle(msgs){ var u = (msgs || []).filter(function (m){ return m.role === 'user'; })[0]; var t = String((u && u.content) || 'Cuộc trò chuyện').replace(/\s+/g, ' ').trim(); return t.length > 70 ? t.slice(0, 68) + '…' : t; }
+  function histPush(){
+    if (!ready() || !ST.msgs.some(function (m){ return m.role === 'assistant' && !m.err; })) return;
+    if (!ST.cid) ST.cid = newCid();
+    var cid = ST.cid, owner = who(), title = histTitle(ST.msgs);
+    var body = JSON.stringify(slim(false).map(function (m){ return m.thumbs ? Object.assign({}, m, { thumbs: null }) : m; }));
+    save();
+    HS.push = HS.push.then(function (){
+      if (owner !== who()) return;
+      return hapi('hist805Save', { id: HS.alias[cid] || cid, title: title, msgsJson: body }).then(function (r){
+        if (!r || !r.id) return;
+        if (r.id !== cid) HS.alias[cid] = r.id;
+        if (ST.cid === cid) { ST.cid = r.id; ST.foreign = null; save(); }
+        if (HS.open && ST.open) histLoad(true);
+      });
+    }).catch(function (e){ if (!HS.warned){ HS.warned = true; note('Chưa lưu được lịch sử trò chuyện: ' + ((e && e.message) || e), 'warn'); } });
+  }
+  function newChat(){
+    if (ST.busy) { note('Đang trả lời — chờ xong hoặc bấm Dừng rồi mở cuộc mới.', 'warn'); return; }
+    ST.msgs = []; ST.cid = ''; ST.foreign = null; ST.imgs = []; paintImgs(); save(); render(); histPaint();
+    if (!isDocked()) histShow(false, true);
+    var ta = $('cbIn'); if (ta) ta.focus();
+  }
+  function isDocked(){ var p = $('cbPanel'); return !!(p && p.classList.contains('cb-dock')); }
+  function histLayout(){
+    var p = $('cbPanel'); if (!p) return;
+    p.classList.toggle('cb-dock', p.offsetWidth >= 700);
+    var hd = p.querySelector('.cb-hd'), side = $('cbSide'); if (hd && side && hd.offsetHeight) side.style.top = hd.offsetHeight + 'px';
+  }
+  function histShow(on, keepPref){
+    HS.open = !!on;
+    var p = $('cbPanel'); if (!p) return;
+    histLayout();
+    p.classList.toggle('cb-hist', HS.open);
+    var b = $('cbHistBtn'); if (b) b.setAttribute('aria-expanded', HS.open ? 'true' : 'false');
+    if (!keepPref) { try { localStorage.setItem(HS_KEY, HS.open ? '1' : '0'); } catch (e){} }
+    if (HS.open) histLoad();
+  }
+  function histLoad(silent){
+    if (!ready()) return;
+    var seq = ++HS.seq; HS.loading = true; HS.err = ''; if (!silent) histPaint();
+    hapi('hist805List', { q: HS.q }).then(function (r){ if (seq !== HS.seq) return; HS.data = { mine: r.mine || [], shared: r.shared || [] }; })
+      .catch(function (e){ if (seq !== HS.seq) return; HS.err = (e && e.message) || 'Không tải được lịch sử.'; })
+      .then(function (){ if (seq !== HS.seq) return; HS.loading = false; histPaint(); });
+  }
+  function dayGroup(t){
+    var d = new Date(); d.setHours(0, 0, 0, 0); var diff = Math.floor((d.getTime() - t) / 86400000) + 1;
+    return t >= d.getTime() ? 'Hôm nay' : (diff <= 1 ? 'Hôm qua' : (diff <= 7 ? '7 ngày qua' : (diff <= 30 ? '30 ngày qua' : 'Cũ hơn')));
+  }
+  function fwhen(t){ if (!t) return ''; var d = new Date(t); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function histPaint(){
+    var l = $('cbList'); if (!l) return;
+    var tabs = document.querySelectorAll('#cbSide [data-tab]');
+    Array.prototype.forEach.call(tabs, function (b){ b.classList.toggle('on', b.getAttribute('data-tab') === HS.tab); });
+    if (HS.err) { l.innerHTML = '<div class="cb-empty">⚠ ' + esc(HS.err) + '</div>'; return; }
+    if (!HS.data) { l.innerHTML = '<div class="cb-empty">' + (HS.loading ? 'Đang tải…' : '') + '</div>'; return; }
+    var items = HS.data[HS.tab] || [];
+    if (!items.length) { l.innerHTML = '<div class="cb-empty">' + (HS.q ? 'Không tìm thấy cuộc trò chuyện phù hợp.' : (HS.tab === 'mine' ? 'Chưa có cuộc trò chuyện nào. Câu hỏi và câu trả lời sẽ tự lưu vào đây.' : 'Chưa ai chia sẻ cuộc trò chuyện nào.')) + '</div>'; return; }
+    var h = '', last = '';
+    items.forEach(function (it){
+      var g = dayGroup(it.updated);
+      if (g !== last) { h += '<div class="cb-grp">' + g + '</div>'; last = g; }
+      var id = esc(it.id);
+      h += '<div class="cb-it' + (it.id === ST.cid ? ' on' : '') + '"><button type="button" class="cb-open-it" data-h="' + id + '" title="' + esc(it.title) + '"><span>' + (it.mine && it.shared ? '👥 ' : '') + esc(it.title) + '</span><small>' + (it.mine ? '' : esc(it.owner) + ' · ') + fwhen(it.updated) + '</small></button>'
+        + (it.mine ? '<button type="button" class="cb-act" data-hren="' + id + '" title="Đổi tên" aria-label="Đổi tên">✏️</button>'
+          + '<button type="button" class="cb-act" data-hshare="' + id + '" title="' + (it.shared ? 'Đang chia sẻ — bấm để chỉ mình tôi xem' : 'Chia sẻ cho mọi người trong công ty') + '" aria-label="Chia sẻ">' + (it.shared ? '🔒' : '👥') + '</button>'
+          + '<button type="button" class="cb-act" data-hdel="' + id + '" title="Xoá" aria-label="Xoá">🗑</button>' : '')
+        + '</div>';
+    });
+    l.innerHTML = h;
+  }
+  function histFind(id){ var d = HS.data || { mine: [], shared: [] }; return d.mine.concat(d.shared).filter(function (x){ return x.id === id; })[0] || null; }
+  function histOpen(id){
+    if (ST.busy) { note('Đang trả lời — chờ xong rồi mở cuộc khác.', 'warn'); return; }
+    var l = $('cbList'), it = histFind(id);
+    if (l) l.style.opacity = '.55';
+    hapi('hist805Get', { id: id }).then(function (r){
+      if (ST.busy) return;
+      var msgs = []; try { msgs = JSON.parse(r.msgsJson || '[]'); } catch (e){}
+      ST.msgs = msgs.filter(function (m){ return m && m.role && m.content != null; }).slice(-MAXKEEP);
+      ST.cid = id; ST.foreign = { mine: !!r.mine, owner: r.owner || '', at: it ? it.updated : 0 };
+      ST.imgs = []; paintImgs(); save(); render(); histPaint();
+      if (!isDocked()) histShow(false, true);
+    }).catch(function (e){ note((e && e.message) || 'Không mở được cuộc trò chuyện.', 'err'); histLoad(true); })
+      .then(function (){ if (l) l.style.opacity = ''; });
+  }
+  function histBanner(){
+    var f = ST.foreign; if (!f || !ST.msgs.length) return '';
+    return '<div class="cb-hn">' + (f.mine ? 'Cuộc trò chuyện đã lưu' : 'Cuộc trò chuyện của <b>' + esc(f.owner) + '</b>') + (f.at ? ' (' + fwhen(f.at) + ')' : '')
+      + '. Số liệu trong câu trả lời là tại thời điểm hỏi — cần số mới thì hỏi tiếp.' + (f.mine ? '' : ' Hỏi tiếp sẽ tạo bản riêng của bạn.') + '</div>';
+  }
+  function histBuild(p){
+    var side = document.createElement('div');
+    side.id = 'cbSide'; side.className = 'cb-side';
+    side.innerHTML = '<div class="cb-side-top"><button type="button" class="cb-new" data-hnew="1">＋ Cuộc trò chuyện mới</button>'
+      + '<input id="cbHq" type="search" placeholder="Tìm trong lịch sử…" aria-label="Tìm trong lịch sử" autocomplete="off">'
+      + '<div class="cb-tabs"><button type="button" data-tab="mine">Của tôi</button><button type="button" data-tab="shared">Được chia sẻ</button></div></div>'
+      + '<div class="cb-list" id="cbList"></div>';
+    p.appendChild(side);
+    $('cbHistBtn').onclick = function (){ histShow(!HS.open); };
+    $('cbHq').addEventListener('input', function (){ var v = this.value.trim(); clearTimeout(HS.tmr); HS.tmr = setTimeout(function (){ HS.q = v; histLoad(true); }, 400); });
+    side.addEventListener('click', function (e){
+      var t = e.target && e.target.closest ? e.target.closest('button') : null; if (!t) return;
+      var g = function (n){ return t.getAttribute(n); }, id, it;
+      if (g('data-hnew')) newChat();
+      else if (g('data-tab')) { HS.tab = g('data-tab'); histPaint(); }
+      else if (g('data-h')) histOpen(g('data-h'));
+      else if (g('data-hren')) {
+        id = g('data-hren'); it = histFind(id); if (!it) return;
+        var name = prompt('Tên cuộc trò chuyện:', it.title); if (name == null || !name.trim()) return;
+        hapi('hist805Rename', { id: id, title: name.trim() }).then(function (){ histLoad(true); }).catch(function (er){ note(er.message, 'err'); });
+      } else if (g('data-hshare')) {
+        id = g('data-hshare'); it = histFind(id); if (!it) return;
+        if (!it.shared && !confirm('Chia sẻ « ' + it.title + ' » để người khác trong công ty xem và hỏi tiếp?')) return;
+        hapi('hist805Share', { id: id, on: !it.shared }).then(function (){ note(it.shared ? 'Đã chuyển về riêng tư' : 'Đã chia sẻ cuộc trò chuyện', 'ok'); histLoad(true); }).catch(function (er){ note(er.message, 'err'); });
+      } else if (g('data-hdel')) {
+        id = g('data-hdel'); it = histFind(id); if (!it) return;
+        if (ST.busy && id === ST.cid) return;
+        if (!confirm('Xoá hẳn « ' + it.title + ' » khỏi lịch sử?')) return;
+        hapi('hist805Delete', { id: id }).then(function (){ if (ST.cid === id) { ST.msgs = []; ST.cid = ''; ST.foreign = null; save(); render(); } histLoad(true); }).catch(function (er){ note(er.message, 'err'); });
+      }
+    });
+    if (window.ResizeObserver) new ResizeObserver(function (){ histLayout(); }).observe(p);
+    var pref = ''; try { pref = localStorage.getItem(HS_KEY) || ''; } catch (e){}
+    HS.open = pref === '1' && !isNarrow();
+    p.classList.toggle('cb-hist', HS.open);
+  }
 
   /* ---- tô mã máy: dựng một regex từ danh sách máy (MACHINES) đang có trên web ---- */
   function codesRe(){
@@ -25258,10 +25422,10 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
       '<div class="cb-rs cb-rs-l" data-rs="l" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Kéo để đổi chiều rộng khung (hoặc dùng phím mũi tên)" title="Kéo để đổi chiều rộng"></div>'
       + '<div class="cb-rs cb-rs-t" data-rs="t" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="Kéo để đổi chiều cao khung (hoặc dùng phím mũi tên)" title="Kéo để đổi chiều cao"></div>'
       + '<div class="cb-rs cb-rs-tl" data-rs="lt" tabindex="0" role="separator" aria-label="Kéo để đổi cả chiều rộng và chiều cao (bấm đúp để về cỡ mặc định)" title="Kéo để đổi cỡ khung · bấm đúp: về mặc định"></div>'
-      + '<div class="cb-hd"><div class="cb-t"><b>Trợ lý eGreen</b><small id="cbSub">Hỏi bằng tiếng Việt, trả lời từ dữ liệu thật</small></div>'
+      + '<div class="cb-hd"><button class="cb-ib" id="cbHistBtn" type="button" title="Lịch sử trò chuyện" aria-label="Lịch sử trò chuyện" aria-expanded="false">☰</button><div class="cb-t"><b>Trợ lý eGreen</b><small id="cbSub">Hỏi bằng tiếng Việt, trả lời từ dữ liệu thật</small></div>'
       + '<button class="cb-ib" id="cbMax" type="button" title="Phóng to / thu nhỏ khung (bấm đúp thanh tiêu đề cũng được)" aria-label="Phóng to khung" aria-pressed="false">'
       + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>'
-      + '<button class="cb-ib" id="cbClear" type="button" title="Xoá cuộc trò chuyện" aria-label="Xoá cuộc trò chuyện">🗑</button>'
+      + '<button class="cb-ib" id="cbClear" type="button" title="Cuộc trò chuyện mới (cuộc đang xem đã được lưu trong lịch sử)" aria-label="Cuộc trò chuyện mới">＋</button>'
       + '<button class="cb-ib" id="cbClose" type="button" title="Đóng" aria-label="Đóng">✕</button></div>'
       + '<div class="cb-warn" id="cbWarn"></div>'
       + '<div class="cb-body" id="cbBody" aria-live="polite"></div>'
@@ -25274,10 +25438,8 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
 
     $('cbClose').onclick = function (){ setOpen(false); };
     szLoad(); szBind(p); szApply();
-    $('cbClear').onclick = function (){
-      if (ST.busy) return;
-      ST.msgs = []; ST.imgs = []; paintImgs(); save(); render();
-    };
+    $('cbClear').onclick = newChat;
+    histBuild(p);
     $('cbSend').onclick = function (){ submit(); };
     var ta0 = $('cbIn');
     $('cbAtt').onclick = function (){ if (!ST.busy) $('cbFile').click(); };
@@ -25399,11 +25561,12 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     build();
     ST.open = !!on;
     $('cbPanel').classList.toggle('cb-open', ST.open);
-    if (ST.open) szApply();
+    if (ST.open) { szApply(); histLayout(); }
     $('cbFab').style.display = (!ST.open && ready()) ? 'flex' : 'none';
     if (ST.open){
       if (ST.loadedFor !== who()) load();
       render(); refreshInfo();
+      if (HS.open) histLoad();
       setTimeout(function (){ var ta = $('cbIn'); if (ta) ta.focus(); }, 60);
     }
   }
@@ -25714,7 +25877,7 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
       try { if (window.V774 && V774.chat) V774.chat(q, { ok: false, error: (e && e.message) || 'Lỗi kết nối' }, Date.now() - ST.t0, imgs ? imgs.length : 0); } catch (e2){}
       ST.msgs.push({ role: 'assistant', content: (e && e.message) ? e.message : 'Lỗi kết nối.', err: true });
     }).then(function (){
-      clearInterval(ST.timer); ST.busy = false; save(); render();
+      clearInterval(ST.timer); ST.busy = false; save(); render(); histPush();
     });
     return true;
   }
@@ -25827,6 +25990,7 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
         + (priv ? '<small>' + priv + '</small>' : '') + '</div>'
         + '<div class="cb-chips">' + chips.map(function (s){ return '<button type="button" class="cb-chip" data-q="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>';
     }
+    h += histBanner();
     var lastAns = -1;
     ST.msgs.forEach(function (m, i){ if (m.role === 'assistant' && !m.err) lastAns = i; });
     ST.msgs.forEach(function (m, i){
@@ -31717,6 +31881,7 @@ V.editDcr = function (id) {
       f.dcTTA = dc.ttA || ''; f.dcTTB = dc.ttB || '';
     } else {
       f.dcCode = dc.code || o.maMay || ''; f.dcLH = d.loaiHinh || ''; f.dcDV = d.donVi || ''; f.dcTR = d.trai || ''; f.dcKV = d.khu || ''; f.dcTI = d.tinh || ''; f.dcTT = d.trangThai || '';
+      if (D.mode === 'transfer') { f.dcKDV = d.donVi || ''; f.dcKTT = d.trangThai || ''; }
       if (D.mode === 'recall') { var it = dc.items || {}; f.dcAll = !!it.all; DC_R.forEach(function (k) { f['dcR_' + k[0]] = !!it[k[0]]; }); }
       else { f.dcVH = d.vanHanh || ''; f.dcSDT = d.sdt || ''; var ids = dc.ids || {}; f.dcSg = ids.sg || ''; f.dcLx = ids.lx || ''; f.dcGio = dc.gio || ''; D.mocSaved = dc.moc || []; }
     }
@@ -31726,12 +31891,77 @@ V.editDcr = function (id) {
     window.scrollTo(0, 0);
   }).catch(function (e) { tt('❌ ' + e.message, 'err'); });
 };
+/* V805 · xoá nhật ký: xem trước những gì sẽ được trả lại ở CẢ HAI web rồi mới xoá */
+var UNDO_ST = { restore: 'sẽ trả lại', conflict: '⚠ đã bị sửa sau đó', delrow: 'xoá dòng đã thêm', addback: 'thêm lại dòng', missing: '❗ kiểm tra tay' };
+var UNDO_F = [['loai', 'Loại hình'], ['donvi', 'Đơn vị hợp tác'], ['trai', 'Trại'], ['khu', 'Khu vực'], ['tinh', 'Tỉnh'], ['tt', 'Trạng thái']];
+function undoAutoHtml(r) {
+  var P = r.plan || { items: [] }, n = (P.restore || 0) + (P.deleteRows || 0) + (P.addBack || 0);
+  var h = '<div class="v763-info">Xoá báo cáo sẽ <b>hoàn tác ở cả web sửa chữa và eGreen</b>: trả lại <b>' + (P.restore || 0) + '</b> ô, xoá <b>' + (P.deleteRows || 0) + '</b> dòng do lần điều chuyển thêm vào' + (P.addBack ? ', thêm lại <b>' + P.addBack + '</b> dòng' : '') + '.' + (!n && !P.conflicts && !P.missing ? ' <br>Dữ liệu hiện đã giống như trước khi điều chuyển.' : '') + '</div>';
+  if (P.conflicts) h += '<div class="v763-warn"><b>' + P.conflicts + ' ô đã bị sửa sau lần điều chuyển này.</b> Chọn cách xử lý:<br><label class="dcck" style="display:block;margin-top:4px"><input type="radio" name="udC" value="skip" checked> Giữ giá trị hiện tại ở các ô đó (khuyên dùng)</label><label class="dcck" style="display:block"><input type="radio" name="udC" value="overwrite"> Ghi đè về giá trị trước khi điều chuyển</label></div>';
+  if (P.items.length) h += '<div class="v763-scroll" style="max-height:300px"><table class="v763-tb"><thead><tr><th>Web · Sheet</th><th>Máy</th><th>Mục</th><th>Hiện tại</th><th>Trả về</th><th></th></tr></thead><tbody>' + P.items.map(function (x) {
+    return '<tr' + (x.state === 'conflict' || x.state === 'missing' ? ' style="background:#fffbeb"' : '') + '><td>' + esc(x.web) + ' · ' + esc(x.sheet) + '</td><td>' + esc(x.code || '') + '</td><td>' + esc(x.col || '') + '</td><td>' + esc(x.now) + '</td><td><b>' + esc(x.old) + '</b></td><td>' + esc(UNDO_ST[x.state] || x.state) + '</td></tr>';
+  }).join('') + '</tbody></table></div>';
+  return h;
+}
+function undoManualHtml(r) {
+  var h = '<div class="v763-warn">Báo cáo này đồng bộ <b>trước khi có chức năng hoàn tác</b> nên hệ thống không lưu giá trị cũ. Kiểm tra lại các ô dưới đây (đã gợi ý sẵn theo biên bản) — bấm xoá thì máy được ghi đúng như vậy ở <b>cả hai web</b>' + (r.logRows ? ', và xoá ' + r.logRows + ' dòng lịch sử điều chuyển bên eGreen' : '') + '.</div>';
+  (r.machines || []).forEach(function (m) {
+    if (m.missing) { h += '<div class="v763-err">Không thấy máy ' + esc(m.code) + ' trong danh sách máy.</div>'; return; }
+    h += '<div class="v763-sub">Máy ' + esc(m.code) + '</div><div class="v763-grid3" data-udm="' + esc(m.code) + '">' + UNDO_F.map(function (f) {
+      return '<div class="iw"><div class="il">' + f[1] + '</div><input class="inp" data-udf="' + f[0] + '" value="' + esc(m.suggest[f[0]] || '') + '"><div class="ih">đang là: ' + esc(m.now[f[0]] || '(trống)') + '</div></div>';
+    }).join('') + '</div>';
+  });
+  if (r.egChanges && r.egChanges.length) h += '<div class="v763-sub">eGreen đã đổi những mục sau khi đồng bộ — mốc bảo dưỡng, số giờ, SIM, Unit ID (nếu có) cần kiểm tra và sửa tay bên eGreen</div><div class="v763-scroll" style="max-height:170px;padding:6px 14px"><ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.6">' + r.egChanges.map(function (c) { return '<li>' + esc(typeof c === 'string' ? c : Object.keys(c).map(function (k) { return k + ': ' + (typeof c[k] === 'object' ? JSON.stringify(c[k]) : c[k]); }).join(' · ')) + '</li>'; }).join('') + '</ul></div>';
+  return h;
+}
+function undoNote(r) {
+  var u = r.undo || {}, v = u.verify || {}, out = [];
+  if (u.conflicts && u.keptConflicts) out.push(u.conflicts + ' ô đã bị sửa sau đó được giữ nguyên.');
+  if (u.missing) out.push(u.missing + ' mục không tìm thấy dòng — cần kiểm tra tay.');
+  (u.notes || []).forEach(function (x) { out.push(x); });
+  if (v.err) out.push('Chưa kiểm tra được eGreen: ' + v.err);
+  (v.lech || []).forEach(function (x) { out.push('Hai web còn lệch — ' + x); });
+  return out;
+}
 V.delDcr = function (id, done) {
-  if (!confirm('Xoá báo cáo ' + id + '?\n\n• Báo cáo và chi phí của báo cáo này (Sheet 21) bị xoá, phiếu vật tư đã gắn được gỡ liên kết để gắn lại.\n• Nếu báo cáo đã đồng bộ sang eGreen: việc xoá KHÔNG hoàn tác thay đổi máy (vị trí, trạng thái…) ở eGreen — cần sửa lại máy bằng một báo cáo mới.\n• Ảnh / video và chữ ký trên Drive vẫn được giữ.')) return;
-  api('dcr763Delete', { id: id }).then(function (r) {
-    tt('🗑 Đã xoá báo cáo ' + id + (r && r.egSynced ? ' — lưu ý: thay đổi máy ở eGreen vẫn còn' : ''), r && r.egSynced ? 'warn' : 'ok');
-    if (typeof done === 'function') done(r);
-  }).catch(function (e) { tt('❌ ' + e.message, 'err'); });
+  var m = overlay('🗑 Xoá báo cáo ' + esc(id), '<div id="udBody"><div class="v763-info">⏳ Đang kiểm tra dữ liệu ở web sửa chữa và eGreen…</div></div>',
+    '<button class="btn bg-gr" data-c>Huỷ</button><button class="btn bg-gr" data-k hidden>Chỉ xoá báo cáo, giữ nguyên dữ liệu máy</button><button class="btn" data-ok hidden style="background:#dc2626;color:#fff;border-color:#dc2626">Xoá</button>', { w: '860px', sticky: true });
+  var info = null, busy = false, ok = m.q('[data-ok]'), keep = m.q('[data-k]');
+  m.q('[data-c]').onclick = m.close;
+  var render = function (r) {
+    info = r;
+    var h = '<div style="margin-bottom:8px"><b>' + esc(r.modeLabel || '') + '</b> · ' + esc((r.codes || []).join(' ⇄ ')) + ' · ' + egPill(r.egStatus || '—') + '</div>';
+    if (r.newer && r.newer.length) h += '<div class="v763-warn">⚠️ Máy này còn có báo cáo đồng bộ <b>sau</b> báo cáo đang xoá: ' + r.newer.map(esc).join(', ') + '. Nên xoá lần lượt từ báo cáo mới nhất.</div>';
+    h += r.how === 'auto' ? undoAutoHtml(r) : (r.how === 'manual' ? undoManualHtml(r) : '<div class="v763-info">Báo cáo này không có thay đổi máy nào cần hoàn tác.</div>');
+    h += '<div class="ih" style="margin-top:8px">Chi phí của báo cáo (Sheet 21) bị xoá, phiếu vật tư đã gắn được gỡ liên kết. Ảnh / video và chữ ký trên Drive vẫn giữ.</div>';
+    m.q('#udBody').innerHTML = h;
+    ok.hidden = false; ok.textContent = r.how === 'auto' ? '🗑 Xoá và hoàn tác' : (r.how === 'manual' ? '🗑 Xoá và trả máy về như trên' : '🗑 Xoá báo cáo');
+    keep.hidden = r.how === 'none';
+  };
+  var run = function (extra) {
+    if (busy) return; busy = true; ok.disabled = keep.disabled = true;
+    api('dcr763Delete', Object.assign({ id: id }, extra)).then(function (r) {
+      busy = false; ok.disabled = keep.disabled = false;
+      if (r.needConfirm || r.needManual) { render(r); tt('Dữ liệu vừa thay đổi — kiểm tra lại rồi bấm xoá.', 'warn'); return; }
+      if (r.undo && extra.conflictMode === 'skip') r.undo.keptConflicts = true;
+      var notes = undoNote(r);
+      tt('🗑 Đã xoá báo cáo ' + id + (r.how === 'auto' || r.how === 'manual' ? (notes.length ? ' — còn mục cần xem' : ' và hoàn tác dữ liệu ở cả 2 web') : (r.how === 'keep' ? ' (giữ nguyên dữ liệu máy)' : '')), notes.length ? 'warn' : 'ok');
+      if (notes.length) { m.q('#udBody').innerHTML = '<div class="v763-warn"><b>Đã xoá báo cáo ' + esc(id) + '.</b> Cần kiểm tra thêm:<br>• ' + notes.map(esc).join('<br>• ') + '</div>'; ok.hidden = keep.hidden = true; m.q('[data-c]').textContent = 'Đóng'; }
+      else m.close();
+      if (typeof done === 'function') done(r);
+    }).catch(function (e) { busy = false; ok.disabled = keep.disabled = false; tt('❌ ' + e.message, 'err'); });
+  };
+  ok.onclick = function () {
+    var extra = {};
+    if (info.how === 'auto' && info.plan && info.plan.conflicts) { var c = m.q('input[name=udC]:checked'); extra.conflictMode = c ? c.value : 'skip'; }
+    if (info.how === 'manual') {
+      extra.manual = m.qa('[data-udm]').map(function (box) { var o = { code: box.getAttribute('data-udm') }; Array.prototype.forEach.call(box.querySelectorAll('[data-udf]'), function (i) { o[i.getAttribute('data-udf')] = i.value.trim(); }); return o; });
+      if (!extra.manual.length) { if (!confirm('Không có máy nào để trả lại. Chỉ xoá báo cáo?')) return; extra = { keepData: true }; }
+    }
+    run(extra);
+  };
+  keep.onclick = function () { if (confirm('Xoá báo cáo ' + id + ' nhưng KHÔNG hoàn tác thay đổi máy ở hai web?')) run({ keepData: true }); };
+  api('dcr805DelPreview', { id: id }).then(render).catch(function (e) { m.q('#udBody').innerHTML = '<div class="v763-err">' + esc(e.message) + '</div>'; });
 };
 V.openDcr = function () {
   D.mode = 'install'; D.f = {}; D.info = {}; D.key = newKey(); D.media = { truoc: [], sau: [] }; D.phieu = {}; D.phieuList = []; D.ketLuan = ''; D.km = null; D.kmNote = ''; D.preview = null; D.origin = null; D.noiO = ''; D.result = null; D.editId = ''; D.phieuKeep = null; D.mocSaved = null; D.phieuFor = '';
@@ -31800,6 +32030,11 @@ function dcrRender(fresh) {
       DC_R.map(function (k) { return '<label class="dcck" style="display:inline-block;margin-right:16px"><input type="checkbox" id="dcR_' + k[0] + '" ' + (f['dcR_' + k[0]] || all ? 'checked' : '') + '> ' + k[1] + '</label>'; }).join('') +
       '<div class="v763-info">Thu hồi <b>MPĐ</b> thì máy chuyển sang trạng thái thu hồi và mọi cảnh báo (bảo dưỡng, tồn kho, hao nhớt) bị đóng băng cho tới khi lắp lại bằng chế độ « Lắp đặt mới ».</div>' +
       '<div class="v763-sub">Nơi để máy sau khi thu hồi (để trống = giữ nguyên)</div><div class="v763-grid2">' + inp('dcLH', 'Loại hình', 'Tồn kho', 'v763-lh') + inp('dcTR', 'Trang trại / nơi để', 'Xưởng', 'v763-tr') + inp('dcDV', 'Đơn vị hợp tác', '', 'v763-dv') + inp('dcKV', 'Khu vực', '', 'v763-kv') + inp('dcTI', 'Tỉnh thành', '', 'v763-ti') + ttSel('dcTT', 'Trạng thái máy sau thu hồi', '', 'Chưa lắp đặt') + '</div>';
+  } else if (m === 'transfer') {
+    body = '<div class="v763-grid2">' + codeInp('dcCode', 'Mã máy chuyển kho') + '</div><div id="v763-infoC">' + infoHtml(f.dcCode) + '</div>' +
+      '<div class="v763-info">Chuyển máy từ kho này sang kho khác (vd. <b>Kho HN → Kho SG</b>). Chỉ đổi nơi để máy (trại / khu vực / tỉnh) ở web sửa chữa và eGreen; mốc bảo dưỡng, số giờ, SIM, Unit ID giữ nguyên.</div>' +
+      '<div class="v763-sub">Kho đến</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' + khoList().map(function (k) { return '<button type="button" class="btn bg-gr sm" data-kho="' + esc(k) + '">🏬 ' + esc(k) + '</button>'; }).join('') + '</div>' +
+      '<div class="v763-grid2">' + inp('dcTR', 'Kho đến <span class="v763-req">*</span>', '', 'v805-kho', 'vd. Kho SG') + inp('dcTI', 'Tỉnh thành <span class="v763-req">*</span>', '', 'v763-ti') + inp('dcKV', 'Khu vực', '', 'v763-kv') + inp('dcKDV', 'Đơn vị hợp tác (trống = giữ nguyên)', '', 'v763-dv') + ttSel('dcKTT', 'Trạng thái máy sau chuyển kho', '', '') + '</div>' + dl('v805-kho', khoList());
   } else {
     body = '<div class="v763-grid2">' + codeInp('dcCode', 'Mã máy lắp đặt') + '</div><div id="v763-infoC">' + infoHtml(f.dcCode) + '</div>' +
       '<div class="v763-info">Từ kho lên trại, hoặc từ trại cũ sang thẳng trại mới. Mọi số liệu đang theo mã máy được <b>giữ nguyên</b>; chỉ ô nào điền ở dưới mới đổi.</div>' +
@@ -31810,6 +32045,7 @@ function dcrRender(fresh) {
       '<div class="ih">Màn hình cũ đang báo 1000 h: điền 1000 → « Áp dụng cho tất cả » → mọi mốc = 1000. Ô mốc để trống = giữ nguyên.</div><div id="v763-items">' + itemsHtml(f.dcCode) + '</div>';
   }
   var chip = function (k, l) { return '<div class="v763-chip ' + (m === k ? 'on' : '') + '" data-mode="' + k + '">' + l + '</div>'; };
+  var trans = m === 'transfer';
   var ktvN = ktvNames(), ktvOpts = dl('v763-ktv', ktvN);
   var ph = '<div class="ph"><button class="v763-back" onclick="nav(\'' + (D.editId ? 'g771_dcrlog' : 'v763RepHub') + '\')">← ' + (D.editId ? 'Về nhật ký điều chuyển, lắp đặt' : 'Chọn loại báo cáo khác') + '</button><h1>🚚 ' + (D.editId ? 'Sửa báo cáo ' + esc(D.editId) : 'Nhập báo cáo lắp đặt, điều chuyển') + '</h1><p>Điền một lần — thông tin điều chuyển tự ghi sang web / Google Sheet eGreen · vật tư lấy từ phiếu vật tư đã hoàn thành</p></div>' +
     (D.editId ? '<div class="v763-warn"><b>Đang sửa báo cáo đã lưu.</b> Loại thực hiện (đổi máy / thu hồi / lắp đặt) không đổi được — cần đổi loại thì tạo báo cáo mới. ' + (D.editSynced ? '<br>⚠️ Báo cáo này <b>đã đồng bộ sang eGreen</b>: sửa chỉ cập nhật biên bản, nhật ký và chi phí; <b>không</b> ghi lại thay đổi máy sang eGreen lần nữa. ' : '') + '<br>Ảnh / video đã đính kèm vẫn giữ nguyên; ảnh thêm mới sẽ được gắn thêm. Chữ ký đã lưu vẫn giữ — chỉ ký lại nếu cần.</div>' : '');
@@ -31826,7 +32062,7 @@ function dcrRender(fresh) {
     '<div class="v763-sub">🏕 Khu vực ăn ở</div><div><label class="dcck" style="margin-right:16px"><input type="radio" name="dcNoiO" value="trai" ' + (D.noiO === 'trai' ? 'checked' : '') + '> Ăn ở trong trại</label><label class="dcck"><input type="radio" name="dcNoiO" value="ngoai" ' + (D.noiO === 'ngoai' ? 'checked' : '') + '> Ăn ở ngoài trại (nhà nghỉ)</label> <button type="button" class="btn bg-gr sm" id="dcNoiOClr">bỏ chọn</button></div>' +
     '<div class="v763-sub">📍 Vị trí &amp; quãng đường</div>' +
     '<div class="iw"><div class="il">Link Google Maps của vị trí ban đầu</div><input class="inp" id="dcLinkCu" value="' + esc(f.dcLinkCu || '') + '" placeholder="Tự điền theo lịch sử / xưởng đang tồn máy; có thể sửa"><div class="ih" id="dcLinkCuSrc">' + esc(D.origin ? D.origin.source : '') + '</div><div id="dcWsBtns"></div></div>' +
-    '<div class="iw" style="margin-top:8px"><div class="il">Link Google Maps của trại mới (đồng bộ với web eGreen) <span class="v763-req">* bắt buộc</span></div><input class="inp" id="dcLinkMoi" value="' + esc(f.dcLinkMoi || '') + '" placeholder="Dán link Google Maps của trại mới…"><div class="ih">Không điền thì không lưu được báo cáo. Link này được ghi vào cột Link Maps của máy trên eGreen.</div></div>' +
+    '<div class="iw" style="margin-top:8px"><div class="il">Link Google Maps của ' + (trans ? 'kho đến' : 'trại mới') + ' (đồng bộ với web eGreen) <span class="v763-req">* bắt buộc</span></div><input class="inp" id="dcLinkMoi" value="' + esc(f.dcLinkMoi || '') + '" placeholder="Dán link Google Maps của trại mới…"><div class="ih">Không điền thì không lưu được báo cáo. Link này được ghi vào cột Link Maps của máy trên eGreen.</div></div>' +
     '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn bg-gr sm" id="dcMeasure">📏 Đo khoảng cách (vị trí ban đầu → vị trí mới)</button><label style="font-size:12px">Km nhập tay (nếu khác): <input class="inp" id="dcKmTay" type="number" min="0" step="0.1" style="width:90px;display:inline-block" value="' + esc(f.dcKmTay || '') + '"></label></div><div id="dcKmInfo" class="ih" style="margin-top:6px">' + kmHtml() + '</div>';
   var kl = D.ketLuan;
   var s4 = '<div class="copts"><div class="copt ' + (kl === 'ok' ? 'ok' : '') + '" data-kl="ok"><div class="ci">✅</div><div class="cl">Hoạt động ổn định</div></div><div class="copt ' + (kl === 'warn' ? 'warn' : '') + '" data-kl="warn"><div class="ci">⚠️</div><div class="cl">Cần theo dõi</div></div><div class="copt ' + (kl === 'err' ? 'err' : '') + '" data-kl="err"><div class="ci">🔴</div><div class="cl">Chưa xử lý được</div></div></div>' +
@@ -31834,7 +32070,7 @@ function dcrRender(fresh) {
   var lists = dl('v763-codes', machines().map(function (x) { return x.maMay; })) + dl('v763-lh', uniqCol('lh')) + dl('v763-dv', uniqCol('dv')) + dl('v763-tr', uniqCol('tt')) + dl('v763-kv', uniqCol('kv')) + dl('v763-ti', uniqCol('tinh')) + ktvOpts;
   var mediaSec = function (n, k, t) { return '<div class="fsec">' + secHead(n, t) + '<div style="padding:13px 16px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px" id="v763-mg-' + k + '"></div><label class="btn bg-gr" style="border:2px dashed var(--bd);padding:9px 14px;cursor:pointer">📁 Chọn ảnh / video từ thư viện<input type="file" accept="image/*,video/*" multiple hidden data-muc="' + k + '"></label><div class="ih" style="margin-top:6px">Ảnh được nén tự động; video tối đa 300 MB. Tệp lưu trên Drive.</div></div></div>'; };
   pg.innerHTML = ph + '<div id="v763-dcr-form">' + lists +
-    '<div class="fsec">' + secHead(1, 'Thông tin máy &amp; đơn vị (tự động điền) — giống mục « Điều chuyển máy » của web eGreen') + '<div style="padding:13px 16px"><div class="v763-chips">' + chip('swap', '🔁 Đổi máy') + chip('recall', '📤 Thu hồi hệ thống') + chip('install', '📥 Lắp đặt mới') + '</div>' + body +
+    '<div class="fsec">' + secHead(1, 'Thông tin máy &amp; đơn vị (tự động điền) — giống mục « Điều chuyển máy » của web eGreen') + '<div style="padding:13px 16px"><div class="v763-chips">' + chip('swap', '🔁 Đổi máy') + chip('recall', '📤 Thu hồi hệ thống') + chip('install', '📥 Lắp đặt mới') + chip('transfer', '🏬 Chuyển kho') + '</div>' + body +
     '<div class="v763-grid2" style="margin-top:10px">' + '<div class="iw"><div class="il">Ngày điều chuyển</div><input class="inp" type="date" id="dcNgay" value="' + esc(f.dcNgay || today()) + '"></div>' + inp('dcNote', 'Ghi chú cho sổ điều chuyển eGreen', '') + '</div>' +
     '<div style="margin-top:8px"><button type="button" class="btn bg-b" id="dcPrev">🔍 Xem trước thay đổi bên eGreen</button></div><div id="dcPrevBox">' + prevHtml() + '</div></div></div>' +
     '<div class="fsec">' + secHead(2, 'Thời gian thực hiện &amp; Nhân sự') + '<div style="padding:13px 16px">' + s2 + '</div></div>' +
@@ -31855,6 +32091,23 @@ function prevHtml() {
   var ch = (p.changes || []).map(function (c) { return '<li>' + esc(typeof c === 'string' ? c : Object.keys(c).map(function (k) { return k + ': ' + (typeof c[k] === 'object' ? JSON.stringify(c[k]) : c[k]); }).join(' · ')) + '</li>'; }).join('');
   return (p.errors && p.errors.length ? '<div class="v763-err">' + p.errors.map(esc).join('<br>') + '</div>' : '<div class="v763-ok">✅ Hợp lệ — ' + (p.changes || []).length + ' thay đổi sẽ ghi vào eGreen.</div>') + ((p.warnings && p.warnings.length) ? '<div class="v763-warn">' + p.warnings.map(esc).join('<br>') + '</div>' : '') + (ch ? '<div class="v763-scroll" style="max-height:240px;padding:8px 14px"><ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.6">' + ch + '</ul></div>' : '');
 }
+/* V805 · chuyển kho */
+function isKho(s) { return /kho|xưởng|xuong/i.test(String(s || '')); }
+function khoList() { var a = ['Kho HN', 'Kho SG']; uniqCol('tt').forEach(function (x) { if (isKho(x) && a.indexOf(x) < 0) a.push(x); }); return a; }
+function khoFold(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
+/* chọn kho đến → điền tỉnh / khu vực theo các máy đang ở đó, link Maps theo xưởng (người dùng sửa được) */
+function khoFill() {
+  var name = val('dcTR'); if (!name) return;
+  var f = khoFold(name), hn = /\bhn\b|ha noi/.test(f), sg = /\bsg\b|sai gon|hcm|ho chi minh|binh duong|\bbd\b/.test(f);
+  var list = machines(), mate = list.filter(function (x) { return String(x.tt || '').trim() === name && x.tinh; })[0];
+  if (!mate && (hn || sg)) mate = list.filter(function (x) { return (hn ? /ha noi/ : /ho chi minh|hcm|sai gon/).test(khoFold(x.tinh)); })[0];
+  var put = function (id, v) { var el = $(id); if (!el || !v) return; if (el.value.trim() && el.dataset.auto !== '1') return; el.value = v; el.dataset.auto = '1'; D.f[id] = v; };
+  ['dcTI', 'dcKV'].forEach(function (id) { var el = $(id); if (el && el.dataset.auto === '1') { el.value = ''; D.f[id] = ''; } });
+  put('dcTI', (mate && mate.tinh) || (hn ? 'Hà Nội' : (sg ? 'Hồ Chí Minh' : ''))); put('dcKV', mate && mate.kv);
+  var w = D.origin && D.origin.workshops && D.origin.workshops[hn ? 'hn' : (sg ? 'bd' : '')], L = $('dcLinkMoi');
+  if (L && L.dataset.auto === '1') L.value = '';
+  if (w && w.link && L && !L.value.trim()) { L.value = w.link; L.dataset.auto = '1'; }
+}
 function wsButtons() {
   var host = $('dcWsBtns'); if (!host) return; var o = D.origin; if (!o || !o.workshops) { host.innerHTML = ''; return; }
   host.innerHTML = '<div style="margin-top:4px;font-size:11px;color:var(--mu)">Máy đang ở xưởng? </div>' + ['hn', 'bd'].map(function (k) { var w = o.workshops[k]; return w && w.link ? '<button type="button" class="btn bg-gr sm" data-ws="' + k + '" data-for="cu" style="margin:2px 4px 2px 0">' + esc(w.label) + ' → vị trí ban đầu</button><button type="button" class="btn bg-gr sm" data-ws="' + k + '" data-for="moi" style="margin:2px 4px 2px 0">' + esc(w.label) + ' → trại mới</button>' : ''; }).join('');
@@ -31868,12 +32121,15 @@ function dcrWire() {
     if (el.id === 'dcScr' || el.id === 'dcAll') { if (el.id === 'dcAll') DC_R.forEach(function (k) { var c = $('dcR_' + k[0]); if (c) c.checked = el.checked; }); if (el.id === 'dcScr') { dcrCollect(); dcrRender(); } }
     if (el.id === 'dcA' || el.id === 'dcB' || el.id === 'dcCode') { dcrLoad(el.value); }
     if (el.name === 'dcNoiO') D.noiO = el.value;
+    if (el.id === 'dcTR' && D.mode === 'transfer') khoFill();
+    if (el.id === 'dcTI' || el.id === 'dcKV' || el.id === 'dcLinkMoi') el.dataset.auto = '';
     D.preview = null; var pb = $('dcPrevBox'); if (pb && pb.innerHTML) pb.innerHTML = '<div class="v763-info">Bạn vừa sửa form — bấm « Xem trước » để xem lại, hoặc cứ bấm Lưu (hệ thống tự xem trước rồi mới ghi).</div>';
   });
   form.addEventListener('input', function (e) { var el = e.target; if (el && (el.id === 'dcNd' || el.id === 'dcNkt' || el.id === 'dcGbd' || el.id === 'dcGkt')) calcTg(); if (el && el.id === 'dcLinkCu') D.f.dcLinkCuAuto = false; });
   form.addEventListener('click', function (e) {
     var b = e.target.closest('button,[data-kl]'); if (!b) return;
     if (b.dataset.kl) { D.ketLuan = b.dataset.kl; form.querySelectorAll('[data-kl]').forEach(function (x) { x.className = 'copt' + (x.dataset.kl === D.ketLuan ? ' ' + D.ketLuan : ''); }); return; }
+    if (b.dataset.kho) { var t0 = $('dcTR'); t0.value = b.dataset.kho; D.f.dcTR = b.dataset.kho; D.preview = null; var p0 = $('dcPrevBox'); if (p0) p0.innerHTML = ''; khoFill(); return; }
     if (b.id === 'dcNoiOClr') { D.noiO = ''; form.querySelectorAll('input[name=dcNoiO]').forEach(function (r) { r.checked = false; }); }
     if (b.id === 'dcMeasure') dcrMeasure();
     if (b.id === 'dcPrev') dcrPreview();
@@ -31918,6 +32174,7 @@ function dcrMeasure() {
 function dcrPayload() {
   dcrCollect(); var f = D.f, m = D.mode, p = { mode: m, ngay: f.dcNgay || today(), ghiChu: f.dcNote || '' };
   if (m === 'swap') { p.codeA = String(f.dcA || '').trim(); p.codeB = String(f.dcB || '').trim(); p.ttA = f.dcTTA || ''; p.ttB = f.dcTTB || ''; p.doiManHinh = !!f.dcScr; p.simTheoViTri = $('dcSim') ? !!f.dcSim : true; if (p.doiManHinh) { p.idA = { sg: f.dcSgA || '', lx: f.dcLxA || '' }; p.idB = { sg: f.dcSgB || '', lx: f.dcLxB || '' }; } }
+  else if (m === 'transfer') { p.code = String(f.dcCode || '').trim(); p.dich = { trai: String(f.dcTR || '').trim(), khu: String(f.dcKV || '').trim(), tinh: String(f.dcTI || '').trim(), donVi: String(f.dcKDV || '').trim(), trangThai: f.dcKTT || '' }; }
   else if (m === 'recall') { p.code = String(f.dcCode || '').trim(); p.items = { all: !!f.dcAll }; DC_R.forEach(function (k) { p.items[k[0]] = !!f['dcR_' + k[0]]; }); p.dich = { loaiHinh: f.dcLH || '', trai: f.dcTR || '', donVi: f.dcDV || '', khu: f.dcKV || '', tinh: f.dcTI || '', trangThai: f.dcTT || '' }; }
   else { p.code = String(f.dcCode || '').trim(); p.dich = { loaiHinh: f.dcLH || '', donVi: f.dcDV || '', trai: f.dcTR || '', khu: f.dcKV || '', tinh: f.dcTI || '', vanHanh: f.dcVH || '', sdt: f.dcSDT || '', trangThai: f.dcTT || '' }; p.ids = { sg: f.dcSg || '', lx: f.dcLx || '' }; p.gio = String(f.dcGio || '').replace(',', '.'); p.moc = Array.prototype.slice.call(document.querySelectorAll('.dcm')).map(function (el) { return { col: el.dataset.col, v: String(el.value).replace(',', '.') }; }); }
   return p;
@@ -31972,6 +32229,8 @@ function dcrCheck(r) {
   if (!r.maMay) return 'Chưa chọn mã máy ở mục 1.';
   if (D.mode === 'swap' && !String(D.f.dcB || '').trim()) return 'Đổi máy: chưa chọn mã máy chuyển đến.';
   if (!r.nd || !r.nkt) return 'Điền ngày bắt đầu và ngày kết thúc.'; if (r.nkt < r.nd) return 'Ngày kết thúc đang trước ngày bắt đầu.';
+  if (D.mode === 'transfer' && !String(D.f.dcTR || '').trim()) return 'Chuyển kho: chưa chọn kho đến.';
+  if (D.mode === 'transfer' && !String(D.f.dcTI || '').trim()) return 'Chuyển kho: chưa điền tỉnh / thành của kho đến.';
   if (!r.ktv1) return 'Bắt buộc chọn KTV trưởng phụ trách.';
   if (!r.linkMoi) return 'Bắt buộc điền Link Google Maps của trại mới — không điền thì không lưu được báo cáo.';
   if (!r.lyDo.trim()) return 'Bắt buộc điền Lý do thực hiện.';
@@ -32030,7 +32289,7 @@ function showDoc(html, title) {
   var m = overlay(title, '<iframe id="v763-doc" style="width:100%;height:68vh;border:1px solid var(--bd);border-radius:8px"></iframe>', '<button class="btn bg-gr" data-c>Đóng</button><button class="btn bg-g" data-p>🖨 In / lưu PDF</button>', { w: '900px' });
   m.q('#v763-doc').srcdoc = html; m.q('[data-c]').onclick = m.close; m.q('[data-p]').onclick = function () { try { var w = m.q('#v763-doc').contentWindow; w.focus(); w.print(); } catch (e) { tt('Không mở được hộp in', 'err'); } };
 }
-function dcrPrintForm() { var r = dcrReport(); var o = { id: 'CHƯA LƯU', maMay: r.maMay, modeLabel: { swap: 'Đổi máy', recall: 'Thu hồi hệ thống', install: 'Lắp đặt mới' }[r.mode], doiUng: r.doiUng, viTriCu: r.viTriCu, linkCu: r.linkCu, viTriMoi: r.viTriMoi, linkMoi: r.linkMoi, km: r.km, nd: r.nd, nkt: r.nkt, ktv1: r.ktv1, ktv2: r.ktv2, lyDo: r.lyDo, ketLuan: r.ketLuan, phieu: r.phieu, egStatus: 'Chưa lưu', form: r.form };
+function dcrPrintForm() { var r = dcrReport(); var o = { id: 'CHƯA LƯU', maMay: r.maMay, modeLabel: { swap: 'Đổi máy', recall: 'Thu hồi hệ thống', install: 'Lắp đặt mới', transfer: 'Chuyển kho' }[r.mode], doiUng: r.doiUng, viTriCu: r.viTriCu, linkCu: r.linkCu, viTriMoi: r.viTriMoi, linkMoi: r.linkMoi, km: r.km, nd: r.nd, nkt: r.nkt, ktv1: r.ktv1, ktv2: r.ktv2, lyDo: r.lyDo, ketLuan: r.ketLuan, phieu: r.phieu, egStatus: 'Chưa lưu', form: r.form };
   var st = V.sigMem.dcr || {}, sigs = []; ['farm', 'ktv'].forEach(function (w) { if (st[w] && st[w].sig) sigs.push({ role: ROLE[w], name: st[w].name, sig: st[w].sig, method: st[w].faceMethod, time: 'chưa lưu' }); });
   showDoc(dcrDocHtml(o, sigs, D.media.truoc.concat(D.media.sau).filter(function (m) { return !m.pending; })), 'Biên bản (xem trước)'); }
 V.viewDcr = function (id) {
@@ -38310,7 +38569,7 @@ var W = window; if (W.__v779fast) return; W.__v779fast = 1;
 /* chỉ các lệnh ĐỌC dạng danh sách / định nghĩa mà nơi gọi dùng trực tiếp kết quả (không có module nào « nghe » kết quả để cập nhật trạng thái riêng) */
 var TTL = { kt771Log: 45, kt763List: 45, kt770Estimate: 30, kt776Actual: 30, kt776Props: 30, kt776Log: 30, kh774List: 45, ck764List: 45, dm764List: 45,
             spx766List: 45, spx763List: 45, dcr763List: 45, dp764List: 45, bdscCfgGet: 120, cat764List: 300, ck764Def: 600, dm764Def: 600, spx766Def: 600, rbacInfo: 120 };
-var KEEP = /^(syncStamp|ping)$/;                              /* không phải lệnh ghi, không xoá phần đã nhớ */
+var KEEP = /^(syncStamp|ping|hist805\w+|dcr805DelPreview)$/;  /* không phải lệnh ghi, không xoá phần đã nhớ */
 var memo = {}, fly = {}, lastVer = null;
 function clear() { memo = {}; }
 function clone(x) { try { return x === undefined ? x : JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
@@ -40902,7 +41161,7 @@ var SHOW_DELAY = 400, MAX_AGE = 180000;
 var WRITE_PV = /^(save|update|add|create|delete|remove|approve|reject|complete|submit|set|import|apply|return|reopen|finalize|restore|resolve|cancel|attach|send|enroll|write|register|migrate|completePhieu|approvePhieu|deletePhieu|savePhieu|updatePhieu|addMachineVT12|addItemVT12|saveVatTuMay12|setAccountStatus|setVatTuApprovers|exportPhieu(Pdf|Word|FileDownload)|dcr763(Save|Delete|Resync|SyncBasic)|bdsc(Cfg|Ext|MachineLink)Save|bdscExtRecalcAll|bdscMediaAttach|bdscMediaDelete|bt769Edit|sig763Save|face763Enroll|vth763Update|ck764(Save|Resolve)|dm764(Save|Review)|dp764(Apply|Return)|kt763(Save|Delete)|kt770(Complete|Reopen|MakeSx|PriceSave)|kt776(CostSave|Decide|Edit)|kt779PrioSave|spx76[36](Save|Log)|kh76[46](Save|Tick)|kh766(Complete|Finalize|Reopen)|kh775(Delete|Restore)|gia765Save|crimg775Save|crp765(Save|Reset)|promo775(Save|Del)|cat764Import|misa(Save|Create|Decide|Propose|Update|Set|Import|Freeze|ApiSave|ApiSync|VariantSave|FamilySave)[A-Za-z]*)/i;
 var WRITE_GS = /^(write|writeMachine|deleteMachine|delete|writeSheet6|writePhen|deletePhen|writePart|deletePart|updateNote|saveBDSCFile|migrateKtv2|updateUser|deleteUser|register)$/;
 var LABEL = [
-  [/^dcr763Save$/, 'Đang lưu báo cáo và đồng bộ sang eGreen…'], [/^dcr763Delete$/, 'Đang xoá báo cáo…'], [/^dcr763(Resync|SyncBasic)$/, 'Đang đồng bộ sang eGreen…'],
+  [/^dcr763Save$/, 'Đang lưu báo cáo và đồng bộ sang eGreen…'], [/^dcr763Delete$/, 'Đang xoá báo cáo và hoàn tác ở 2 web…'], [/^dcr763(Resync|SyncBasic)$/, 'Đang đồng bộ sang eGreen…'],
   [/^(savePhieu|updatePhieu)$/, 'Đang lưu phiếu vật tư…'], [/^completePhieu$/, 'Đang hoàn thành phiếu…'], [/^approvePhieu$/, 'Đang duyệt phiếu…'], [/^deletePhieu$/, 'Đang xoá phiếu…'],
   [/^addMachineVT12$/, 'Đang thêm máy…'], [/^(kt763Save|kt770)/, 'Đang lưu phiếu kiểm tu…'], [/^spx/, 'Đang lưu báo cáo sản xuất…'], [/^(delete|remove)/i, 'Đang xoá…'],
   [/^writeMachine$/, 'Đang ghi máy vào Sheet 2…'], [/^(write|updateNote|writeSheet6)$/, 'Đang ghi lên Google Sheet…'], [/^deleteMachine$/, 'Đang xoá máy…']
