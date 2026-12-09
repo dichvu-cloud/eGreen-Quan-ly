@@ -824,6 +824,8 @@ tbody tr{border-bottom:1px solid #f1f5f9;transition:.1s}tbody tr:hover{backgroun
 }
 
 </style>
+<style id="v806css">#cbPanel #cbList .cb-it small{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}</style>
+<style id="v807css">#cbPanel .cb-by{font-size:10.3px;color:#64748b;text-align:right;margin:0 2px 2px;width:100%}#cbPanel #cbList .cb-act.sure{opacity:1;color:#b91c1c;font-weight:700;font-size:11px}#cbPanel #cbList .cb-oldt{color:#64748b;font-weight:600}</style>
 </head>
 <body>
 <!-- AUTH -->
@@ -24483,7 +24485,11 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     'Vật tư nào sắp hết hoặc dưới mức tồn tối thiểu?',
     'Máy nào đang quá hạn bảo dưỡng?',
     'Tạo báo cáo sửa chữa tháng này theo trại',
-    'Lập kế hoạch bảo dưỡng tuần tới cho các máy quá hạn'
+    'Lập kế hoạch bảo dưỡng tuần tới cho các máy quá hạn',
+    'Máy nào phát nhiều điện nhất tháng này?',
+    'Trại nào phát nhiều điện nhất tháng này?',
+    'So sánh tháng này với tháng trước: máy nào đứng đầu?',
+    'Máy nào đang có điện phát ước tính?'
   ];
   var SUGG_AI = 'Phân tích tình hình sửa chữa tháng này và đề xuất';   // chỉ hiện khi đã bật AI
   var KEEP_COPY = 6;                 // chỉ giữ khối "Sao chép dữ liệu" của N câu trả lời gần nhất khi lưu vào sessionStorage
@@ -24541,8 +24547,10 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     ST.msgs = [];
     try {
       var j = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-      if (j && j.owner === who() && Array.isArray(j.msgs)) { ST.msgs = j.msgs.slice(-MAXKEEP); ST.cid = String(j.cid || ''); ST.foreign = j.foreign || null; }
-      else { ST.cid = ''; ST.foreign = null; }
+      if (j && j.owner === who() && Array.isArray(j.msgs)) { ST.msgs = j.msgs.slice(-MAXKEEP); ST.cid = String(j.cid || ''); ST.convId = String(j.convId || ''); ST.foreign = j.foreign || null; }
+      else { ST.cid = ''; ST.convId = ''; ST.foreign = null; }
+      /* cuộc còn nằm trong tab từ trước khi có lịch sử → lưu lại luôn */
+      if (!ST.cid && !ST.convId && ST.msgs.some(function (m){ return m.role === 'assistant' && !m.err; })) setTimeout(function (){ histPush(); }, 1500);
     } catch (e){}
     ST.loadedFor = who();
   }
@@ -24571,51 +24579,80 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     }).reverse();
   }
   function save(){
-    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), cid: ST.cid, foreign: ST.foreign, msgs: slim(false) })); return; } catch (e){}
-    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), cid: ST.cid, foreign: ST.foreign, msgs: slim(true) })); } catch (e2){}
+    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), cid: ST.cid, convId: ST.convId, foreign: ST.foreign, msgs: slim(false) })); return; } catch (e){}
+    try { sessionStorage.setItem(KEY, JSON.stringify({ owner: who(), cid: ST.cid, convId: ST.convId, foreign: ST.foreign, msgs: slim(true) })); } catch (e2){}
   }
-  function wipe(){ ST.msgs = []; ST.cid = ''; ST.foreign = null; ST.loadedFor = ''; ST.info = null; HS.data = null; HS.q = ''; HS.tab = 'mine'; var q = $('cbHq'); if (q) q.value = ''; var l = $('cbList'); if (l) l.innerHTML = ''; try { sessionStorage.removeItem(KEY); } catch (e){} }
+  function wipe(){ ST.msgs = []; ST.cid = ''; ST.convId = ''; ST.foreign = null; ST.loadedFor = ''; ST.info = null; HS.data = null; HS.q = ''; HS.limit = 60; var q = $('cbHq'); if (q) q.value = ''; var l = $('cbList'); if (l) l.innerHTML = ''; try { sessionStorage.removeItem(KEY); } catch (e){} }
 
   /* ============================================================================
-   *  V805 · LỊCH SỬ TRÒ CHUYỆN — lưu trên máy chủ (sheet « 81. Lịch sử chatbot »), mở lại và hỏi tiếp được ở máy nào cũng được.
-   *  Mặc định chỉ mình xem; bấm 👥 để chia sẻ cho người khác trong công ty. Hỏi tiếp cuộc của người khác = tạo bản riêng.
+   *  V806 · LỊCH SỬ HỎI ĐÁP DÙNG CHUNG VỚI WEB eGREEN
+   *  Nguồn chính: máy chủ eGreen (CHATBOT.gs: chatHistList / chatHistGet / chatHistDelete, cùng kho với thanh lịch sử bên web eGreen).
+   *  Gọi bằng « vé » như khi hỏi. Sheet « 81. Lịch sử chatbot » bên web sửa chữa chỉ giữ phần KHÔNG đi qua được eGreen.
    * ========================================================================== */
-  var HS = { open: false, tab: 'mine', q: '', data: null, loading: false, err: '', seq: 0, tmr: 0, push: Promise.resolve(), alias: {}, warned: false };
+  var HS = { open: false, q: '', limit: 60, data: null, loading: false, seq: 0, tmr: 0, push: Promise.resolve(), alias: {}, warned: false };
   var HS_KEY = 'bdsc_cb_side_v1';
   function hapi(a, d){ if (typeof window.pvApi !== 'function') return Promise.reject(new Error('Chưa kết nối được máy chủ.')); return window.pvApi(a, Object.assign({ token: token() }, d || {})); }
+  /** Gọi thẳng eGreen bằng vé. KHÔNG đi đường dự phòng (đường đó chỉ biết trả lời câu hỏi, không biết lịch sử). */
+  function egApi(body, signal, retried){
+    return getTicket(false).then(function (t){ return direct(t, body, signal); }).then(function (d){
+      if (d && d.ticketExpired && !retried){ TK.ticket = ''; return egApi(body, signal, true); }
+      return d;
+    });
+  }
+  /** Câu hỏi kèm ảnh: đi eGreen (tối đa 4 ảnh) để vào lịch sử chung; eGreen không nhận thì dùng đường cũ. */
+  function callImgShared(body, imgs){
+    if (imgs.length > 4) return callImg(body, imgs);
+    var list = imgs.map(function (x){ var m = /^data:([^;]+);base64,(.*)$/.exec(String(x.url || '')); return m ? { mime: m[1], data: m[2] } : null; });
+    if (list.some(function (x){ return !x; })) return callImg(body, imgs);
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null; ST.ctl = ctl;
+    var to = setTimeout(function (){ try { ctl && ctl.abort(); } catch (e){} }, TIMEOUT_MS);
+    return egApi(Object.assign({}, body, { images: list }), ctl ? ctl.signal : undefined).then(function (d){
+      clearTimeout(to);
+      return (d && ((d.ok && d.answer) || d.needLogin || d.rateLimited)) ? d : callImg(body, imgs);
+    }).catch(function (e){
+      clearTimeout(to);
+      if (e && e.name === 'AbortError') return { ok: false, error: ST.userStop ? 'Đã dừng chờ theo yêu cầu của bạn. Bạn có thể hỏi lại.' : 'Câu này mất quá lâu nên đã dừng. Bạn thử gửi ít ảnh hơn nhé.' };
+      return callImg(body, imgs);
+    });
+  }
   function newCid(){ return 'H' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function histTitle(msgs){ var u = (msgs || []).filter(function (m){ return m.role === 'user'; })[0]; var t = String((u && u.content) || 'Cuộc trò chuyện').replace(/\s+/g, ' ').trim(); return t.length > 70 ? t.slice(0, 68) + '…' : t; }
+  /** Lưu dự phòng ở web sửa chữa (chia sẻ cho mọi người, giống lịch sử chung; cuộc của người được xem giá vẫn ẩn với người không được xem). */
   function histPush(){
     if (!ready() || !ST.msgs.some(function (m){ return m.role === 'assistant' && !m.err; })) return;
-    if (!ST.cid) ST.cid = newCid();
+    var isNew = !ST.cid;
+    if (isNew) ST.cid = newCid();
     var cid = ST.cid, owner = who(), title = histTitle(ST.msgs);
-    var body = JSON.stringify(slim(false).map(function (m){ return m.thumbs ? Object.assign({}, m, { thumbs: null }) : m; }));
+    var body = JSON.stringify(slim(false).filter(function (m){ return !m.hidden; }).map(function (m){ return m.thumbs ? Object.assign({}, m, { thumbs: null }) : m; }));
     save();
     HS.push = HS.push.then(function (){
       if (owner !== who()) return;
       return hapi('hist805Save', { id: HS.alias[cid] || cid, title: title, msgsJson: body }).then(function (r){
         if (!r || !r.id) return;
+        var first = isNew || r.forked;
         if (r.id !== cid) HS.alias[cid] = r.id;
-        if (ST.cid === cid) { ST.cid = r.id; ST.foreign = null; save(); }
-        if (HS.open && ST.open) histLoad(true);
+        if (ST.cid === cid) { ST.cid = r.id; save(); }
+        var done = function (){ if (HS.open && ST.open) histLoad(true); };
+        return first ? hapi('hist805Share', { id: r.id, on: true }).then(done) : done();
       });
     }).catch(function (e){ if (!HS.warned){ HS.warned = true; note('Chưa lưu được lịch sử trò chuyện: ' + ((e && e.message) || e), 'warn'); } });
   }
   function newChat(){
     if (ST.busy) { note('Đang trả lời — chờ xong hoặc bấm Dừng rồi mở cuộc mới.', 'warn'); return; }
-    ST.msgs = []; ST.cid = ''; ST.foreign = null; ST.imgs = []; paintImgs(); save(); render(); histPaint();
+    ST.msgs = []; ST.cid = ''; ST.convId = ''; ST.foreign = null; ST.imgs = []; HS.opening = ''; paintImgs(); save(); render(); histPaint();
     if (!isDocked()) histShow(false, true);
     var ta = $('cbIn'); if (ta) ta.focus();
   }
   function isDocked(){ var p = $('cbPanel'); return !!(p && p.classList.contains('cb-dock')); }
   function histLayout(){
     var p = $('cbPanel'); if (!p) return;
-    p.classList.toggle('cb-dock', p.offsetWidth >= 700);
+    p.classList.toggle('cb-dock', p.offsetWidth >= 640);
     var hd = p.querySelector('.cb-hd'), side = $('cbSide'); if (hd && side && hd.offsetHeight) side.style.top = hd.offsetHeight + 'px';
   }
   function histShow(on, keepPref){
     HS.open = !!on;
     var p = $('cbPanel'); if (!p) return;
+    var hq = $('cbHq'); if (hq) hq.placeholder = isAdmin() ? 'Tìm: mã máy, nội dung, người hỏi…' : 'Tìm: mã máy, nội dung…';
     histLayout();
     p.classList.toggle('cb-hist', HS.open);
     var b = $('cbHistBtn'); if (b) b.setAttribute('aria-expanded', HS.open ? 'true' : 'false');
@@ -24624,92 +24661,148 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
   }
   function histLoad(silent){
     if (!ready()) return;
-    var seq = ++HS.seq; HS.loading = true; HS.err = ''; if (!silent) histPaint();
-    hapi('hist805List', { q: HS.q }).then(function (r){ if (seq !== HS.seq) return; HS.data = { mine: r.mine || [], shared: r.shared || [] }; })
-      .catch(function (e){ if (seq !== HS.seq) return; HS.err = (e && e.message) || 'Không tải được lịch sử.'; })
-      .then(function (){ if (seq !== HS.seq) return; HS.loading = false; histPaint(); });
+    var seq = ++HS.seq, q = HS.q; HS.loading = true; if (!silent) histPaint();
+    var eg = egApi({ action: 'chatHistList', q: q, limit: HS.limit, old: true }).then(function (d){
+      if (d && d.ok) return d;
+      return { err: /Unknown chat action/.test(String(d && d.error)) ? 'Web eGreen chưa nạp CHATBOT.gs có lịch sử.' : String((d && d.error) || 'eGreen không trả lịch sử.') };
+    }).catch(function (e){ return { err: 'Chưa lấy được lịch sử từ eGreen: ' + ((e && e.message) || 'lỗi kết nối') }; });
+    var bd = hapi('hist805List', { q: q }).catch(function (){ return {}; });
+    Promise.all([eg, bd]).then(function (r){
+      if (seq !== HS.seq || !ready()) return;
+      var e = r[0], mineBd = r[1].mine || [], allBd = mineBd.concat(r[1].shared || []), byHid = {};
+      allBd.forEach(function (c){ if (c.hid) byHid[c.hid] = c; });
+      var items;
+      if (!e.err) {
+        items = (e.items || []).map(function (c){
+          var b = byHid[String(c.id)];
+          return { src: 'eg', id: String(c.id), title: c.title, by: c.by || '', t: parseAt(c.at), n: c.n || 0, bdsc: c.site === 'Web sửa chữa',
+                   bdId: b ? b.id : '', bdMine: !!(b && b.mine), del: !!c.canDelete || !!(b && b.mine) };
+        });
+      } else {
+        /* eGreen không trả được → vẫn xem được phần đang lưu bên web sửa chữa */
+        items = allBd.map(function (c){ return { src: 'bd', id: c.id, title: c.title, by: c.owner || '', t: c.updated, n: 0, local: true, bdId: c.id, bdMine: !!c.mine, del: !!c.mine }; });
+        items.sort(function (x, y){ return y.t - x.t; });
+      }
+      HS.data = { items: items, old: e.old || [], more: Math.max(0, (e.total || 0) - (e.items || []).length), err: e.err || '' };
+      HS.loading = false; histPaint();
+    });
+  }
+  function parseAt(at){
+    var m = String(at || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+    var v = String(at || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T,]+(\d{1,2}):(\d{2}))?/);
+    return v ? new Date(+v[3], +v[2] - 1, +v[1], +(v[4] || 0), +(v[5] || 0)).getTime() : (Date.parse(at) || 0);
   }
   function dayGroup(t){
-    var d = new Date(); d.setHours(0, 0, 0, 0); var diff = Math.floor((d.getTime() - t) / 86400000) + 1;
-    return t >= d.getTime() ? 'Hôm nay' : (diff <= 1 ? 'Hôm qua' : (diff <= 7 ? '7 ngày qua' : (diff <= 30 ? '30 ngày qua' : 'Cũ hơn')));
+    var d = new Date(); d.setHours(0, 0, 0, 0); var diff = Math.ceil((d.getTime() - t) / 86400000);
+    return t >= d.getTime() ? 'Hôm nay' : (diff <= 1 ? 'Hôm qua' : (diff <= 7 ? '7 ngày qua' : 'Cũ hơn'));
   }
-  function fwhen(t){ if (!t) return ''; var d = new Date(t); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  function fwhen(t){ if (!t) return ''; var d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ' ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(); }
   function histPaint(){
     var l = $('cbList'); if (!l) return;
-    var tabs = document.querySelectorAll('#cbSide [data-tab]');
-    Array.prototype.forEach.call(tabs, function (b){ b.classList.toggle('on', b.getAttribute('data-tab') === HS.tab); });
-    if (HS.err) { l.innerHTML = '<div class="cb-empty">⚠ ' + esc(HS.err) + '</div>'; return; }
-    if (!HS.data) { l.innerHTML = '<div class="cb-empty">' + (HS.loading ? 'Đang tải…' : '') + '</div>'; return; }
-    var items = HS.data[HS.tab] || [];
-    if (!items.length) { l.innerHTML = '<div class="cb-empty">' + (HS.q ? 'Không tìm thấy cuộc trò chuyện phù hợp.' : (HS.tab === 'mine' ? 'Chưa có cuộc trò chuyện nào. Câu hỏi và câu trả lời sẽ tự lưu vào đây.' : 'Chưa ai chia sẻ cuộc trò chuyện nào.')) + '</div>'; return; }
-    var h = '', last = '';
-    items.forEach(function (it){
-      var g = dayGroup(it.updated);
+    var x = HS.data;
+    if (!x) { l.innerHTML = '<div class="cb-empty">' + (HS.loading ? 'Đang tải lịch sử…' : '') + '</div>'; return; }
+    var h = x.err ? '<div class="cb-empty">⚠ ' + esc(x.err) + '</div>' : '', last = '';
+    x.items.forEach(function (it){
+      var g = dayGroup(it.t);
       if (g !== last) { h += '<div class="cb-grp">' + g + '</div>'; last = g; }
-      var id = esc(it.id);
-      h += '<div class="cb-it' + (it.id === ST.cid ? ' on' : '') + '"><button type="button" class="cb-open-it" data-h="' + id + '" title="' + esc(it.title) + '"><span>' + (it.mine && it.shared ? '👥 ' : '') + esc(it.title) + '</span><small>' + (it.mine ? '' : esc(it.owner) + ' · ') + fwhen(it.updated) + '</small></button>'
-        + (it.mine ? '<button type="button" class="cb-act" data-hren="' + id + '" title="Đổi tên" aria-label="Đổi tên">✏️</button>'
-          + '<button type="button" class="cb-act" data-hshare="' + id + '" title="' + (it.shared ? 'Đang chia sẻ — bấm để chỉ mình tôi xem' : 'Chia sẻ cho mọi người trong công ty') + '" aria-label="Chia sẻ">' + (it.shared ? '🔒' : '👥') + '</button>'
-          + '<button type="button" class="cb-act" data-hdel="' + id + '" title="Xoá" aria-label="Xoá">🗑</button>' : '')
-        + '</div>';
+      var key = it.src + ':' + it.id, on = it.src === 'eg' ? (it.id === ST.convId || (!ST.convId && !!it.bdId && it.bdId === ST.cid)) : (!ST.convId && it.id === ST.cid);
+      h += '<div class="cb-it' + (on ? ' on' : '') + '"><button type="button" class="cb-open-it" data-h="' + esc(key) + '" title="' + esc(it.title) + '"><span>' + esc(it.title) + '</span><small>'
+        + (it.by ? esc(it.by) + ' · ' : '') + fwhen(it.t) + (it.bdsc || it.local ? ' · 🔧 web sửa chữa' : '') + (it.n > 1 ? ' · ' + it.n + ' câu' : '') + '</small></button>'
+        + (it.del ? '<button type="button" class="cb-act" data-hdel="' + esc(key) + '" title="Xoá khỏi lịch sử" aria-label="Xoá">✕</button>' : '') + '</div>';
     });
+    if (x.more) h += '<div class="cb-it"><button type="button" class="cb-open-it" data-hmore="1">Xem thêm (' + x.more + ')</button></div>';
+    if (x.old.length) {
+      h += '<div class="cb-it"><button type="button" class="cb-open-it cb-oldt" data-holdshow="1" aria-expanded="' + !!HS.showOld + '">' + (HS.showOld ? '▾' : '▸') + ' Câu hỏi cũ không có câu trả lời (' + x.old.length + ')</button></div>';
+      if (HS.showOld) x.old.forEach(function (o, i){
+        h += '<div class="cb-it"><button type="button" class="cb-open-it" data-hold="' + i + '" title="Bấm để hỏi lại"><span>' + esc(o.q) + '</span><small>' + (o.by ? esc(o.by) + ' · ' : '') + fwhen(parseAt(o.at)) + '</small></button></div>';
+      });
+    }
+    if (!x.err && !x.items.length && !x.old.length) h = '<div class="cb-empty">' + (HS.q ? 'Không tìm thấy cuộc hỏi đáp nào khớp.' : 'Chưa có lịch sử. Câu hỏi tiếp theo sẽ được lưu ở đây cho mọi người cùng xem.') + '</div>';
     l.innerHTML = h;
   }
-  function histFind(id){ var d = HS.data || { mine: [], shared: [] }; return d.mine.concat(d.shared).filter(function (x){ return x.id === id; })[0] || null; }
-  function histOpen(id){
+  function histFind(key){ return ((HS.data && HS.data.items) || []).filter(function (x){ return x.src + ':' + x.id === key; })[0] || null; }
+  function histOpen(key){
+    var it = histFind(key); if (!it) return;
     if (ST.busy) { note('Đang trả lời — chờ xong rồi mở cuộc khác.', 'warn'); return; }
-    var l = $('cbList'), it = histFind(id);
-    if (l) l.style.opacity = '.55';
-    hapi('hist805Get', { id: id }).then(function (r){
-      if (ST.busy) return;
-      var msgs = []; try { msgs = JSON.parse(r.msgsJson || '[]'); } catch (e){}
-      ST.msgs = msgs.filter(function (m){ return m && m.role && m.content != null; }).slice(-MAXKEEP);
-      ST.cid = id; ST.foreign = { mine: !!r.mine, owner: r.owner || '', at: it ? it.updated : 0 };
+    var l = $('cbList'); if (l) l.style.opacity = '.55';
+    HS.opening = key;
+    var load = it.src === 'eg'
+      ? egApi({ action: 'chatHistGet', id: it.id }).then(function (d){
+          if (!(d && d.ok)) throw new Error((d && d.error) || 'Không mở được cuộc hỏi đáp.');
+          var msgs = [];
+          (d.turns || []).forEach(function (t){
+            msgs.push({ role: 'user', content: String(t.q || ''), imgN: t.nImg || 0, fromHist: true, by: t.by || '', at: parseAt(t.at) });
+            if (t.hidden) { msgs.push({ role: 'assistant', content: t.why || 'Câu trả lời này có số liệu về tiền nên tài khoản của bạn không được xem.', hidden: true }); return; }
+            var x = t.x || {};
+            msgs.push({ role: 'assistant', content: String(t.a || ''), tools: x.tools || [], sources: x.sources || [], ms: x.ms || 0, copy: x.copy || '', engine: x.engine || '', model: x.model || '',
+              estimated: !!x.estimated, tables: Array.isArray(x.tables) ? x.tables : [], charts: Array.isArray(x.charts) ? x.charts : [], report: x.report || null });
+          });
+          /* cuộc của chính mình đang nằm ở sheet 81 → lượt dự phòng sau này ghi đúng dòng đó (trừ khi có lượt bị ẩn, để không ghi đè mất) */
+          return { msgs: msgs, convId: String(d.id || it.id), cid: it.bdMine && !msgs.some(function (m){ return m.hidden; }) ? it.bdId : '' };
+        })
+      : hapi('hist805Get', { id: it.id }).then(function (r){
+          var msgs = []; try { msgs = JSON.parse(r.msgsJson || '[]'); } catch (e){}
+          return { msgs: msgs.filter(function (m){ return m && m.role && m.content != null; }), convId: '', cid: it.id };
+        });
+    load.then(function (r){
+      if (ST.busy || HS.opening !== key) return;
+      HS.opening = '';
+      ST.msgs = r.msgs.slice(-MAXKEEP); ST.convId = r.convId; ST.cid = r.cid; ST.foreign = { by: it.by, at: it.t };
       ST.imgs = []; paintImgs(); save(); render(); histPaint();
       if (!isDocked()) histShow(false, true);
-    }).catch(function (e){ note((e && e.message) || 'Không mở được cuộc trò chuyện.', 'err'); histLoad(true); })
+    }).catch(function (e){ note((e && e.message) || 'Không mở được cuộc hỏi đáp.', 'err'); histLoad(true); })
       .then(function (){ if (l) l.style.opacity = ''; });
+  }
+  function histDelete(key){
+    var it = histFind(key); if (!it) return;
+    var cur = (it.src === 'eg' && it.id === ST.convId) || (!!it.bdId && it.bdId === ST.cid);
+    if (ST.busy && cur) return;
+    var eg = function (){ return it.src !== 'eg' ? null : egApi({ action: 'chatHistDelete', id: it.id }).then(function (d){ if (!(d && d.ok)) throw new Error((d && d.error) || 'Không xoá được'); }); };
+    var p = it.bdMine ? hapi('hist805Delete', { id: it.bdId }).then(function (){
+        /* phần hỏi tiếp đã ghi bên eGreen (nếu có) xoá nốt; không còn gì để xoá thì máy chủ trả ok */
+        return it.src === 'eg' ? egApi({ action: 'chatHistDelete', id: it.id }) : null;
+      }) : Promise.resolve(eg());
+    p.then(function (){ if (cur && !ST.busy) { ST.msgs = []; ST.cid = ''; ST.convId = ''; ST.foreign = null; save(); render(); } histLoad(true); })
+      .catch(function (e){ note((e && e.message) || 'Không xoá được', 'err'); histLoad(true); });
   }
   function histBanner(){
     var f = ST.foreign; if (!f || !ST.msgs.length) return '';
-    return '<div class="cb-hn">' + (f.mine ? 'Cuộc trò chuyện đã lưu' : 'Cuộc trò chuyện của <b>' + esc(f.owner) + '</b>') + (f.at ? ' (' + fwhen(f.at) + ')' : '')
-      + '. Số liệu trong câu trả lời là tại thời điểm hỏi — cần số mới thì hỏi tiếp.' + (f.mine ? '' : ' Hỏi tiếp sẽ tạo bản riêng của bạn.') + '</div>';
+    return '<div class="cb-hn">🕘 Đang xem ' + (f.by ? 'cuộc hỏi đáp của <b>' + esc(f.by) + '</b>' : 'một cuộc hỏi đáp đã lưu') + (f.at ? ' · ' + fwhen(f.at) : '')
+      + '. Số liệu trong câu trả lời là <b>tại thời điểm hỏi</b>; gõ tiếp ở ô dưới để hỏi nối vào cuộc này.</div>';
   }
   function histBuild(p){
     var side = document.createElement('div');
     side.id = 'cbSide'; side.className = 'cb-side';
     side.innerHTML = '<div class="cb-side-top"><button type="button" class="cb-new" data-hnew="1">＋ Cuộc trò chuyện mới</button>'
-      + '<input id="cbHq" type="search" placeholder="Tìm trong lịch sử…" aria-label="Tìm trong lịch sử" autocomplete="off">'
-      + '<div class="cb-tabs"><button type="button" data-tab="mine">Của tôi</button><button type="button" data-tab="shared">Được chia sẻ</button></div></div>'
+      + '<input id="cbHq" type="search" placeholder="Tìm: mã máy, nội dung, người hỏi…" aria-label="Tìm trong lịch sử" autocomplete="off"></div>'
       + '<div class="cb-list" id="cbList"></div>';
     p.appendChild(side);
     $('cbHistBtn').onclick = function (){ histShow(!HS.open); };
-    $('cbHq').addEventListener('input', function (){ var v = this.value.trim(); clearTimeout(HS.tmr); HS.tmr = setTimeout(function (){ HS.q = v; histLoad(true); }, 400); });
+    var inp = $('cbHq');
+    var go = function (){ var v = inp.value.trim(); clearTimeout(HS.tmr); HS.tmr = setTimeout(function (){ HS.q = v; HS.limit = 60; histLoad(true); }, 450); };
+    inp.addEventListener('input', function (e){ if (!e.isComposing) go(); });          // gõ Telex/VNI: đợi ghép xong chữ
+    inp.addEventListener('compositionend', go);
     side.addEventListener('click', function (e){
       var t = e.target && e.target.closest ? e.target.closest('button') : null; if (!t) return;
-      var g = function (n){ return t.getAttribute(n); }, id, it;
+      var g = function (n){ return t.getAttribute(n); };
       if (g('data-hnew')) newChat();
-      else if (g('data-tab')) { HS.tab = g('data-tab'); histPaint(); }
       else if (g('data-h')) histOpen(g('data-h'));
-      else if (g('data-hren')) {
-        id = g('data-hren'); it = histFind(id); if (!it) return;
-        var name = prompt('Tên cuộc trò chuyện:', it.title); if (name == null || !name.trim()) return;
-        hapi('hist805Rename', { id: id, title: name.trim() }).then(function (){ histLoad(true); }).catch(function (er){ note(er.message, 'err'); });
-      } else if (g('data-hshare')) {
-        id = g('data-hshare'); it = histFind(id); if (!it) return;
-        if (!it.shared && !confirm('Chia sẻ « ' + it.title + ' » để người khác trong công ty xem và hỏi tiếp?')) return;
-        hapi('hist805Share', { id: id, on: !it.shared }).then(function (){ note(it.shared ? 'Đã chuyển về riêng tư' : 'Đã chia sẻ cuộc trò chuyện', 'ok'); histLoad(true); }).catch(function (er){ note(er.message, 'err'); });
-      } else if (g('data-hdel')) {
-        id = g('data-hdel'); it = histFind(id); if (!it) return;
-        if (ST.busy && id === ST.cid) return;
-        if (!confirm('Xoá hẳn « ' + it.title + ' » khỏi lịch sử?')) return;
-        hapi('hist805Delete', { id: id }).then(function (){ if (ST.cid === id) { ST.msgs = []; ST.cid = ''; ST.foreign = null; save(); render(); } histLoad(true); }).catch(function (er){ note(er.message, 'err'); });
+      else if (g('data-hdel')) {
+        if (!t.classList.contains('sure')) { t.classList.add('sure'); t.textContent = 'Xoá?'; setTimeout(function (){ t.classList.remove('sure'); t.textContent = '✕'; }, 3000); return; }
+        histDelete(g('data-hdel'));
+      }
+      else if (g('data-holdshow')) { HS.showOld = !HS.showOld; histPaint(); }
+      else if (g('data-hmore')) { HS.limit += 60; histLoad(true); }
+      else if (g('data-hold') != null) {
+        var o = HS.data && HS.data.old[Number(g('data-hold'))];
+        if (!o || ST.busy) return;
+        newChat();
+        var ta = $('cbIn'); if (ta) { ta.value = o.q; grow(); ta.focus(); }
+        note('Câu cũ chưa được lưu câu trả lời — bấm Gửi để hỏi lại', 'warn');
       }
     });
     if (window.ResizeObserver) new ResizeObserver(function (){ histLayout(); }).observe(p);
-    var pref = ''; try { pref = localStorage.getItem(HS_KEY) || ''; } catch (e){}
-    HS.open = pref === '1' && !isNarrow();
-    p.classList.toggle('cb-hist', HS.open);
   }
 
   /* ---- tô mã máy: dựng một regex từ danh sách máy (MACHINES) đang có trên web ---- */
@@ -25835,7 +25928,7 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     if (!q || ST.busy || !ready()) return false;
     if (ST.loadedFor !== who()) load();
     var upto = opt.histUpTo != null ? opt.histUpTo : ST.msgs.length;
-    var prior = ST.msgs.slice(0, upto).filter(function (m){ return !m.err; });
+    var prior = ST.msgs.slice(0, upto).filter(function (m){ return !m.err && !m.hidden; });
     var hist = opt.fresh ? [] : prior.slice(-SEND_HIST).map(function (m){ return { role: m.role, content: m.content }; });
     var mems = opt.fresh ? [] : memsOf(prior);
     var um = { role: 'user', content: q };
@@ -25850,14 +25943,18 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     ST.timer = setInterval(tick, 1000);
 
     var body = { action: 'chatAsk', question: q, history: hist };
+    if (ST.convId) body.convId = ST.convId;
     if (mems.length) body.mem = mems;
     if (opt.deep) body.deep = true;
     if (opt.fresh) body.fresh = true;
     if (opt.lookup) body.forceTools = true;
-    (imgs ? callImg(body, imgs) : call(body)).then(function (d){
+    (imgs ? callImgShared(body, imgs) : call(body)).then(function (d){
       try { if (window.V774 && V774.chat) V774.chat(q, d, Date.now() - ST.t0, imgs ? imgs.length : 0); } catch (e){}
       if (d && d.ok && d.answer){
+        if (d.convId) ST.convId = String(d.convId);
+        if (d.histError) note('Chưa lưu được câu trả lời vào lịch sử: ' + d.histError, 'err');
         ST.msgs.push({
+          local: !d.convId,
           role: 'assistant', content: String(d.answer), tools: d.tools || [], sources: d.sources || [], ms: d.ms || 0,
           copy: d.copy ? String(d.copy) : '', engine: d.engine || '', provider: d.provider || '', model: d.model || '',
           estimated: !!d.estimated, tables: Array.isArray(d.tables) ? d.tables : [], charts: Array.isArray(d.charts) ? d.charts : [], report: d.report || null,
@@ -25877,7 +25974,10 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
       try { if (window.V774 && V774.chat) V774.chat(q, { ok: false, error: (e && e.message) || 'Lỗi kết nối' }, Date.now() - ST.t0, imgs ? imgs.length : 0); } catch (e2){}
       ST.msgs.push({ role: 'assistant', content: (e && e.message) ? e.message : 'Lỗi kết nối.', err: true });
     }).then(function (){
-      clearInterval(ST.timer); ST.busy = false; save(); render(); histPush();
+      clearInterval(ST.timer); ST.busy = false; save(); render();
+      /* eGreen đã tự lưu (có convId). Chỉ khi có lượt không đi qua được eGreen mới lưu thêm ở web này để không mất câu trả lời. */
+      var last = ST.msgs[ST.msgs.length - 1];
+      if (last && last.role === 'assistant' && !last.err) { if (ST.msgs.some(function (m){ return m.role === 'assistant' && !m.err && m.local; })) histPush(); else if (HS.open && ST.open) histLoad(true); }
     });
     return true;
   }
@@ -25995,7 +26095,7 @@ console.log('[V750-fix] ✅ Approver sync fix loaded');
     ST.msgs.forEach(function (m, i){ if (m.role === 'assistant' && !m.err) lastAns = i; });
     ST.msgs.forEach(function (m, i){
       if (m.role === 'user'){
-        h += '<div class="cb-m cb-u"><div class="cb-b">' + (m.thumbs && m.thumbs.length ? m.thumbs.map(function (u){ return '<img class="cb-th" alt="" src="' + u + '">'; }).join('') : (m.imgN ? '<span class="cb-imgn">🖼 ' + m.imgN + ' ảnh đính kèm</span>' : '')) + esc(m.content) + '</div>' + (m.deep ? '<div class="cb-meta cb-tag">🔎 phân tích sâu</div>' : '') + (m.fresh ? '<div class="cb-meta cb-tag">↺ hỏi mới, không kế thừa</div>' : '') + '</div>';
+        h += '<div class="cb-m cb-u">' + (m.fromHist ? '<div class="cb-by">' + (m.by ? esc(m.by) + ' · ' : '') + fwhen(m.at) + '</div>' : '') + '<div class="cb-b">' + (m.thumbs && m.thumbs.length ? m.thumbs.map(function (u){ return '<img class="cb-th" alt="" src="' + u + '">'; }).join('') : (m.imgN ? '<span class="cb-imgn">🖼 ' + m.imgN + ' ảnh đính kèm</span>' : '')) + esc(m.content) + '</div>' + (m.deep ? '<div class="cb-meta cb-tag">🔎 phân tích sâu</div>' : '') + (m.fresh ? '<div class="cb-meta cb-tag">↺ hỏi mới, không kế thừa</div>' : '') + '</div>';
       } else {
         h += '<div class="cb-m cb-a' + (m.err ? ' cb-err' : '') + '"><div class="cb-b">' + (m.err ? '<p>' + esc(m.content) + '</p>' : md(m.content)) + '</div>';
         if (!m.err){
