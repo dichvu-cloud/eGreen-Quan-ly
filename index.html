@@ -37298,7 +37298,7 @@ var REG = {};
 function makeCtrl(key, opt) {
   var max = (opt && opt.max) || MAXN, items = [], busy = false, subs = [];
   var el = document.createElement('div'); el.className = 'g771-mbar'; el.dataset.key = key;
-  el.innerHTML = '<div class="g771-mbtns"><button type="button" class="g771-mb" data-m="photo" title="Chụp ảnh bằng camera">📷 Chụp ảnh</button><button type="button" class="g771-mb" data-m="file" title="Chọn ảnh có sẵn trong máy">📎 Chọn ảnh</button><span class="g771-mhint"></span></div><div class="g771-mth"></div>';
+  el.innerHTML = '<div class="g771-mbtns"><button type="button" class="g771-mb" data-m="zalo" title="Lấy ảnh từ Hộp tin Zalo">📥 Zalo</button><button type="button" class="g771-mb" data-m="photo" title="Chụp ảnh bằng camera">📷 Chụp ảnh</button><button type="button" class="g771-mb" data-m="file" title="Chọn ảnh có sẵn trong máy">📎 Chọn ảnh</button><span class="g771-mhint"></span></div><div class="g771-mth"></div>';
   var th = el.querySelector('.g771-mth'), hint = el.querySelector('.g771-mhint');
   function total() { return items.reduce(function (s, x) { return s + x.url.length; }, 0); }
   function paint() {
@@ -37332,6 +37332,7 @@ function makeCtrl(key, opt) {
     if (room <= 0) { tt('Đã đủ ' + max + ' ảnh. Bỏ bớt rồi thêm.', 'warn'); return; }
     var pr;
     if (m === 'file') pr = nativePick('image/*', false).then(function (fs) { return fromFiles(fs, room); });
+    else if (m === 'zalo') pr = W.V808.files(room).then(function (fs) { return fromFiles(fs, room); });
     else pr = shoot(room);
     busy = true; el.classList.add('busy'); b.disabled = true;
     pr.then(function (arr) { c.add(arr); }).catch(function (er) { tt((er && er.message) || 'Không thêm được ảnh.', 'warn'); }).then(function () { busy = false; b.disabled = false; el.classList.remove('busy'); });
@@ -41549,6 +41550,461 @@ table.v804-t td,table.v804-t th{vertical-align:top}
   try{ new MutationObserver(sched).observe(D.body||D.documentElement,{childList:true,subtree:true}); }catch(e){}
   if(D.readyState!=='loading') sched(); else D.addEventListener('DOMContentLoaded',sched);
   window.V804={run:run};
+})();
+</script>
+<style id="v808-css">
+.zl-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:12px}
+.zl-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.zl-sub{font-size:12px;color:#64748b}
+.zl-paste{width:100%;min-height:58px;border:2px dashed #94a3b8;border-radius:10px;padding:8px;font:inherit}
+.zl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
+.zl-it{border:2px solid #e2e8f0;border-radius:10px;padding:8px;cursor:pointer;background:#fff;overflow:hidden}
+.zl-it.on{border-color:#0d6e3f;background:#ecfdf5}
+.zl-it img{width:100%;height:110px;object-fit:cover;border-radius:6px;background:#f1f5f9}
+.zl-tx{font-size:13px;white-space:pre-wrap;word-break:break-word;max-height:110px;overflow:auto}
+.zl-ov{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100010;display:flex;align-items:center;justify-content:center;padding:10px}
+.zl-box{background:#fff;border-radius:14px;width:100%;max-width:720px;max-height:92vh;overflow:auto;padding:14px}
+.zl-box label{display:block;font-size:12px;font-weight:700;margin-top:8px}
+.zl-box select,.zl-box textarea,.zl-box input[type=text],.zl-box input[type=number]{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px;font:inherit}
+.zl-mini{border:1px solid #0068ff;color:#0068ff;background:#fff;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;margin-left:6px;vertical-align:middle}
+#zl-float{position:fixed;z-index:100005;display:none;margin:0;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+</style>
+<script id="v808-js">
+/* V808 — Zalo ↔ kế hoạch: trang « Zalo & tiến độ », nút « 📥 Zalo » ở mọi ô chọn ảnh và ô nhập chữ */
+(function () {
+  'use strict';
+  var W = window, D = document, S = { st: null, list: [], sel: {}, all: false, thumbs: {}, lastTa: null };
+  function $(id) { return D.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function tt(m, t) { try { W.toast(m, t || ''); } catch (e) { } }
+  function api(a, d) { return W.pvApi(a, d || {}).then(function (r) { if (r && r.ok === false) throw new Error(r.error || r.msg || 'Lỗi'); return r; }); }
+  function fail(e) { tt('❌ ' + (e && e.message || e), 'err'); }
+  function logged() { try { return typeof CU !== 'undefined' && !!CU; } catch (e) { return false; } }
+
+  function modal(title, body, foot) {
+    var o = D.createElement('div'); o.className = 'zl-ov';
+    o.innerHTML = '<div class="zl-box"><div class="zl-row"><b style="flex:1;font-size:15px">' + title + '</b><button type="button" class="btn bg-gr sm" data-x>✕</button></div><div>' + body + '</div><div class="zl-row" style="margin-top:12px;justify-content:flex-end">' + (foot || '') + '</div></div>';
+    D.body.appendChild(o);
+    var m = { el: o, close: function () { o.remove(); }, q: function (s) { return o.querySelector(s); } };
+    m.q('[data-x]').onclick = m.close;
+    return m;
+  }
+
+  /* ───── ảnh: xem trước & đổi thành File ───── */
+  function thumb(id, img) {
+    if (S.thumbs[id]) { img.src = S.thumbs[id]; return; }
+    api('zl808File', { id: id, thumb: true }).then(function (r) { S.thumbs[id] = 'data:' + r.mime + ';base64,' + r.b64; img.src = S.thumbs[id]; }).catch(function () { img.alt = 'không xem được'; });
+  }
+  function paintThumbs(root) { [].forEach.call(root.querySelectorAll('img[data-zt]'), function (i) { thumb(i.getAttribute('data-zt'), i); }); }
+  function toFile(id) {
+    return api('zl808File', { id: id }).then(function (r) {
+      var bin = atob(r.b64), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return new File([u], r.name, { type: r.mime });
+    });
+  }
+  function giveFiles(input, files) {
+    var dt = new DataTransfer(); (input.multiple ? files : files.slice(0, 1)).forEach(function (f) { dt.items.add(f); });
+    input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function card(x, on) {
+    return '<div class="zl-it' + (on ? ' on' : '') + '" data-id="' + esc(x.id) + '">' + (x.anh ? '<img data-zt="' + esc(x.id) + '">' : '') + (x.text ? '<div class="zl-tx">' + esc(x.text) + '</div>' : '') +
+      '<div class="zl-sub">' + esc(x.luc) + ' · ' + esc(x.nguon) + (x.trangThai !== 'Mới' ? ' · ' + esc(x.trangThai) + (x.dungCho ? ' → ' + esc(x.dungCho) : '') : '') + '</div></div>';
+  }
+
+  /* ───── hộp chọn nhanh (form báo cáo, chatbot, kế hoạch…): nguồn = Hộp tin hoặc nhóm Zalo công ty ───── */
+  function groupCard(x, on) {
+    return '<div class="zl-it' + (on ? ' on' : '') + '" data-id="' + esc(x.id) + '">' + (x.anh ? '<img referrerpolicy="no-referrer" src="' + esc(x.thumb) + '">' : '') + (x.text ? '<div class="zl-tx">' + esc(x.text) + '</div>' : '') +
+      '<div class="zl-sub">' + esc(x.tu) + ' · ' + esc(x.luc) + '</div>' + (x.daDung ? '<div class="zl-sub" style="color:#0d6e3f">✔ đã đưa vào ' + esc(x.daDung) + '</div>' : '') + '</div>';
+  }
+  function picker(kind, onPick, onCancel) {      /* kind: 'anh' | 'chu' | 'all' (chỉ nhóm) */
+    var title = kind === 'anh' ? '📥 Chọn ảnh từ Zalo' : kind === 'chu' ? '📥 Chọn nội dung từ Zalo' : '👥 Lấy tin từ nhóm công ty';
+    var m = modal(title, '<div class="zl-row" data-src style="margin-top:8px"></div><div class="zl-grid" data-g><i>Đang tải…</i></div><div class="zl-row" data-more style="margin-top:8px"></div>', '<button type="button" class="btn bg-g" data-ok>Đưa vào</button>');
+    var sel = {}, list = [], src = null, seq = 0, groups = [], grid = m.q('[data-g]');
+    m.q('[data-x]').onclick = function () { m.close(); if (onCancel) onCancel(); };
+    function fits(x) { return kind === 'anh' ? x.anh : kind === 'chu' ? !!x.text : true; }
+    function paint() {
+      grid.innerHTML = list.length ? list.map(function (x) { return src ? groupCard(x, sel[x.id]) : card(x, sel[x.id]); }).join('')
+        : '<div class="zl-sub">Không có ' + (kind === 'anh' ? 'ảnh' : 'tin') + ' ở nguồn này.</div>';
+      if (!src) paintThumbs(grid);
+    }
+    function load(offset) {
+      var my = ++seq, more = m.q('[data-more]'); more.innerHTML = '';
+      if (!offset) { list = []; sel = {}; grid.innerHTML = '<i>Đang tải…</i>'; }
+      var req = src ? api('zl809Messages', { groupId: src, offset: offset || 0 }) : api('zl808List', { all: true });
+      req.then(function (r) {
+        if (my !== seq) return;
+        list = list.concat(r.list.filter(fits)); paint();
+        if (r.next != null) { more.innerHTML = '<button type="button" class="btn bg-gr sm">⬇ Tải tin cũ hơn</button>'; more.firstChild.onclick = function () { this.disabled = true; load(r.next); }; }
+      }).catch(function (e) { if (my === seq) { grid.innerHTML = '<div class="zl-sub">' + esc(e.message) + '</div>'; } });
+    }
+    function tabs() {
+      var all = (kind === 'all' ? [] : [{ id: '', name: '📥 Hộp tin' }]).concat(groups.map(function (g) { return { id: g.id, name: '👥 ' + g.name }; }));
+      var box = m.q('[data-src]');
+      box.innerHTML = all.length > 1 ? all.map(function (t) { return '<button type="button" class="btn sm ' + (t.id === src ? 'bg-g' : 'bg-gr') + '" data-s="' + esc(t.id) + '">' + esc(t.name) + '</button>'; }).join('') : (all[0] ? '<b>' + esc(all[0].name) + '</b>' : '');
+      box.onclick = function (e) { var b = e.target.closest('[data-s]'); if (!b) return; src = S.lastSrc = b.getAttribute('data-s'); tabs(); load(); };
+    }
+    api('zl809Groups').then(function (r) { return r.list || []; }).catch(function (e) { tt('Nhóm Zalo: ' + e.message, 'warn'); return []; }).then(function (g) {
+      groups = g;
+      var known = g.some(function (x) { return x.id === S.lastSrc; });
+      src = known ? S.lastSrc : (kind !== 'all' && S.lastSrc === '') ? '' : g.length ? g[0].id : '';
+      if (kind === 'all' && !g.length) { grid.innerHTML = '<div class="zl-sub">Chưa thấy nhóm « EGREEN BAO CAO VAN HANH_BDSC », hoặc bạn chưa được cấp quyền xem.</div>'; return; }
+      tabs(); load();
+    });
+    grid.onclick = function (e) { var c = e.target.closest('.zl-it'); if (!c) return; var id = c.getAttribute('data-id'); sel[id] = !sel[id]; c.classList.toggle('on', sel[id]); };
+    m.q('[data-ok]').onclick = function () {
+      var picked = list.filter(function (x) { return sel[x.id]; }).reverse(); if (!picked.length) return tt('Chưa chọn mục nào', 'warn');
+      if (src && picked.length > 20) return tt('Chọn tối đa 20 tin mỗi lần', 'warn');
+      var b = this; b.disabled = true;
+      var get = !src ? Promise.resolve(picked) : api('zl809Import', { groupId: src, ids: picked.map(function (x) { return x.id; }) }).then(function (r) { if (r.canhBao) tt(r.canhBao, 'warn'); return r.items; });
+      get.then(onPick).then(m.close).catch(function (e) { b.disabled = false; fail(e); });
+    };
+  }
+  /* QTV / Quản lý: ai được xem nhóm nào */
+  function access() {
+    api('zl809AccessGet').then(function (r) {
+      var m = modal('🔑 Quyền xem nhóm', '<div class="zl-sub">Web chỉ đọc nhóm « EGREEN BAO CAO VAN HANH_BDSC ». QTV và Quản lý luôn xem được; đánh dấu thêm người được xem.</div>' + r.groups.map(function (g) {
+        var on = function (k) { return g.xem.indexOf(k) >= 0 ? ' checked' : ''; };
+        return '<div style="border-top:1px solid #e2e8f0;padding:8px 0" data-grp="' + esc(g.id) + '"><b>👥 ' + esc(g.name) + '</b><label><input type="checkbox" value="*"' + on('*') + '> Tất cả tài khoản web</label><div class="zl-row">' +
+          r.users.map(function (u) { return '<label style="font-weight:400"><input type="checkbox" value="' + esc(u.key) + '"' + on(u.key) + '> ' + esc(u.ten) + '</label>'; }).join('') + '</div></div>';
+      }).join(''), '<button type="button" class="btn bg-g" data-ok>Lưu</button>');
+      m.q('[data-ok]').onclick = function () {
+        var b = this; b.disabled = true;
+        [].slice.call(m.el.querySelectorAll('[data-grp]')).reduce(function (p, el) {
+          return p.then(function () { return api('zl809AccessSet', { groupId: el.getAttribute('data-grp'), users: [].map.call(el.querySelectorAll('input:checked'), function (i) { return i.value; }) }); });
+        }, Promise.resolve()).then(function () { m.close(); tt('✅ Đã lưu quyền xem', 'ok'); }).catch(function (e) { b.disabled = false; fail(e); });
+      };
+    }).catch(fail);
+  }
+  function insertText(ta, text) {
+    var v = ta.value ? ta.value.replace(/\s*$/, '') + '\n' : '', max = ta.maxLength > 0 ? ta.maxLength : 1e6, full = v + text;
+    if (full.length > max) tt('Ô này chỉ nhận ' + max + ' ký tự, phần dư đã bị cắt', 'warn');
+    ta.value = full.slice(0, max); ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true })); ta.focus();
+  }
+
+  /* gắn nút cạnh mọi ô chọn ảnh (trừ ảnh khuôn mặt ký — phải chụp trực tiếp) */
+  function decorate() {
+    [].forEach.call(D.querySelectorAll('input[type=file][accept^="image"]:not([data-zl])'), function (inp) {
+      inp.setAttribute('data-zl', '1');
+      if (inp.id === 'v763-fc-f' || inp.id === 'zl-file' || inp.parentNode === D.body) return;   /* ô tạm của hộp chụp ảnh AI: đã có nút riêng */
+      var b = D.createElement('button'); b.type = 'button'; b.className = 'zl-mini'; b.textContent = '📥 Zalo'; b.title = 'Lấy ảnh từ Hộp tin Zalo';
+      b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); picker('anh', function (p) { return Promise.all(p.map(function (x) { return toFile(x.id); })).then(function (fs) { giveFiles(inp, fs); }); }); };
+      var anchor = inp.closest('label') || (inp.id === 'cbFile' ? $('cbCam') : null) || inp;
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(b, anchor.nextSibling);
+    });
+  }
+  /* nút nổi cạnh ô nhập nhiều dòng đang chọn */
+  function floatBtn() {
+    var f = D.createElement('button'); f.type = 'button'; f.id = 'zl-float'; f.className = 'zl-mini'; f.textContent = '📥 Zalo'; D.body.appendChild(f);
+    f.onmousedown = function (e) { e.preventDefault(); };
+    f.onclick = function () { var ta = S.lastTa; f.style.display = 'none'; picker('chu', function (p) { insertText(ta, p.map(function (x) { return x.text; }).join('\n')); }); };
+    D.addEventListener('focusin', function (e) {
+      var t = e.target; if (!logged() || !t || t.tagName !== 'TEXTAREA' || t.readOnly || t.closest('.zl-ov') || t.classList.contains('zl-paste')) return;
+      S.lastTa = t; var r = t.getBoundingClientRect(); f.style.display = 'block';
+      f.style.top = Math.max(4, r.top - 28) + 'px'; f.style.left = Math.max(4, r.right - 78) + 'px';
+    });
+    D.addEventListener('focusout', function () { setTimeout(function () { if (!D.activeElement || D.activeElement.tagName !== 'TEXTAREA') f.style.display = 'none'; }, 150); });
+    W.addEventListener('scroll', function () { f.style.display = 'none'; }, true);
+  }
+
+  /* ───── trang « Zalo & tiến độ » ───── */
+  function build() {
+    if ($('pg-zl808')) return true;
+    var ref = $('pg-replist') || $('pg-newrep'); if (!ref) return false;
+    var pg = D.createElement('div'); pg.className = 'page'; pg.id = 'pg-zl808';
+    pg.innerHTML = '<div class="ph"><h1>📲 Zalo &amp; tiến độ</h1><p>Lấy ảnh / nội dung từ nhóm Zalo công ty, bot Zalo hoặc dán vào đây; báo một lần là vào thẳng kế hoạch.</p></div>' +
+      '<div class="zl-card" id="zl-link"></div>' +
+      '<div class="zl-card"><div class="zl-row"><b style="flex:1">📥 Hộp tin</b><button type="button" class="btn bg-g sm" id="zl-grp" style="display:none">👥 Lấy từ nhóm công ty</button><button type="button" class="btn bg-gr sm" id="zl-acc" style="display:none">🔑 Quyền xem nhóm</button></div><textarea class="zl-paste" id="zl-paste" placeholder="Copy tin / ảnh trong Zalo (kể cả trong nhóm) rồi bấm vào đây và nhấn Ctrl+V"></textarea>' +
+      '<div class="zl-row"><button type="button" class="btn bg-b sm" id="zl-savetx">Lưu chữ</button><label class="btn bg-gr sm" style="cursor:pointer">📁 Chọn ảnh<input type="file" id="zl-file" accept="image/*" multiple hidden></label><span style="flex:1"></span>' +
+      '<label class="zl-sub"><input type="checkbox" id="zl-all"> Hiện cả tin đã dùng</label><button type="button" class="btn bg-gr sm" id="zl-reload">🔄</button></div>' +
+      '<div class="zl-grid" id="zl-items"></div><div class="zl-row" id="zl-acts" style="margin-top:10px">' +
+      [['apply', '📌 Báo vào kế hoạch', 'bg-g'], ['ps', '➕ Đề xuất phát sinh', 'bg-b'], ['ai', '🤖 AI xếp giúp', 'bg-b'], ['chat', '💬 Hỏi trợ lý AI', 'bg-gr'], ['plan', '🗓️ Đưa sang lập kế hoạch', 'bg-gr'], ['del', '🗑 Bỏ', 'bg-gr']]
+        .map(function (a) { return '<button type="button" class="btn sm ' + a[2] + '" data-act="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="zl-card"><b>⏳ Việc phát sinh</b><div id="zl-reqs"></div></div>';
+    ref.parentNode.appendChild(pg);
+    $('zl-reload').onclick = loadAll;
+    $('zl-acc').onclick = access;
+    $('zl-grp').onclick = function () {
+      picker('all', function (items) { return loadList().then(function () { items.forEach(function (x) { var c = D.querySelector('#zl-items .zl-it[data-id="' + x.id + '"]'); if (c) { S.sel[x.id] = true; c.classList.add('on'); } }); }); });
+    };
+    $('zl-all').onchange = function () { S.all = this.checked; loadList(); };
+    $('zl-savetx').onclick = function () { var t = $('zl-paste').value.trim(); if (!t) return tt('Chưa có chữ', 'warn'); api('zl808Paste', { text: t }).then(function () { $('zl-paste').value = ''; loadList(); }).catch(fail); };
+    $('zl-file').onchange = function () { var fs = [].slice.call(this.files); this.value = ''; upload(fs); };
+    $('zl-paste').addEventListener('paste', function (e) {
+      var fs = [].filter.call((e.clipboardData && e.clipboardData.items) || [], function (i) { return i.kind === 'file' && /^image\//.test(i.type); }).map(function (i) { return i.getAsFile(); });
+      if (fs.length) { e.preventDefault(); upload(fs); }
+    });
+    $('zl-items').onclick = function (e) { var c = e.target.closest('.zl-it'); if (!c) return; var id = c.getAttribute('data-id'); S.sel[id] = !S.sel[id]; c.classList.toggle('on', S.sel[id]); };
+    $('zl-acts').onclick = function (e) { var b = e.target.closest('[data-act]'); if (b) act(b.getAttribute('data-act')); };
+    return true;
+  }
+  function shrink(file) {
+    return new Promise(function (ok, no) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = D.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(new Error('Không đọc được ảnh ' + file.name)); };
+      img.src = url;
+    });
+  }
+  function upload(files) {
+    if (!files.length) return;
+    tt('⏳ Đang đưa ' + files.length + ' ảnh vào Hộp tin…');
+    files.reduce(function (p, f) { return p.then(function () { return shrink(f).then(function (b64) { return api('zl808Paste', { b64: b64, mime: 'image/jpeg' }); }); }); }, Promise.resolve())
+      .then(function () { tt('✅ Đã lưu ảnh', 'ok'); }).catch(fail).then(loadList);
+  }
+  function loadStatus() {
+    return api('zl808Status').then(function (s) {
+      S.st = s; var box = $('zl-link'); if (!box) return;
+      $('zl-grp').style.display = s.oaReady ? '' : 'none'; $('zl-acc').style.display = s.oaReady && s.approver ? '' : 'none';
+      box.style.display = !s.botReady && s.oaReady ? 'none' : '';
+      box.innerHTML = s.linked
+        ? '<div class="zl-row"><b>✅ Đã liên kết Zalo « ' + esc(s.zaloName) + ' »</b><span style="flex:1"></span><label class="zl-sub"><input type="checkbox" id="zl-dg"' + (s.digest ? ' checked' : '') + '> Nhận bản tin tiến độ 17h</label><button type="button" class="btn bg-gr sm" id="zl-un">Huỷ liên kết</button></div><div class="zl-sub">Nhắn « giup » cho bot để xem lệnh báo tiến độ ngay trên Zalo.</div>'
+        : s.botReady
+          ? '<div class="zl-row"><b>Chưa liên kết Zalo</b><button type="button" class="btn bg-b sm" id="zl-code">Lấy mã liên kết</button></div><div class="zl-sub" id="zl-codeout">Mở chat với bot ' + (s.botName ? '« ' + esc(s.botName) + ' »' : 'eGreen') + ' trên Zalo của bạn rồi nhắn mã.</div>'
+          : '<div class="zl-sub">QTV chưa cài bot Zalo. Vẫn dùng được Hộp tin bằng cách dán nội dung.</div>';
+      if ($('zl-un')) $('zl-un').onclick = function () { if (confirm('Huỷ liên kết Zalo?')) api('zl808Unlink').then(loadStatus).catch(fail); };
+      if ($('zl-dg')) $('zl-dg').onchange = function () { api('zl808Digest', { on: this.checked }).catch(fail); };
+      if ($('zl-code')) $('zl-code').onclick = function () { api('zl808LinkCode').then(function (r) { $('zl-codeout').innerHTML = 'Nhắn cho bot trong 10 phút: <b style="font-size:20px">lienket ' + esc(r.code) + '</b> rồi bấm 🔄.'; }).catch(fail); };
+    }).catch(fail);
+  }
+  function loadList() {
+    return api('zl808List', { all: S.all }).then(function (r) {
+      S.list = r.list; S.sel = {}; var g = $('zl-items'); if (!g) return;
+      g.innerHTML = r.list.length ? r.list.map(function (x) { return card(x); }).join('') : '<div class="zl-sub">Chưa có tin mới.</div>';
+      paintThumbs(g);
+    }).catch(fail);
+  }
+  function loadReqs() {
+    return api('zl808Reqs').then(function (r) {
+      var box = $('zl-reqs'); if (!box) return;
+      box.innerHTML = r.list.length ? r.list.map(function (q) {
+        var wait = q.trangThai === 'Chờ duyệt';
+        return '<div style="border-top:1px solid #e2e8f0;padding:8px 0" data-q="' + esc(q.id) + '"><b>' + esc(q.id) + ' · ' + esc(q.maMay) + ' · ' + esc(q.ten) + '</b> <span class="zl-sub">' + esc(q.trangThai) + (q.nguoiDuyet ? ' — ' + esc(q.nguoiDuyet) : '') + '</span>' +
+          '<div class="zl-sub">' + esc(q.nguoi) + ' · ' + esc(q.luc) + ' · kế hoạch ' + esc(q.planId) + (q.ghiChu ? ' · ' + esc(q.ghiChu) : '') + '</div>' + (q.moTa && q.moTa !== q.ten ? '<div class="zl-tx">' + esc(q.moTa) + '</div>' : '') +
+          (wait && r.approver ? '<div class="zl-row" style="margin-top:4px"><button type="button" class="btn bg-g sm" data-ok>✔ Duyệt vào kế hoạch</button><button type="button" class="btn bg-gr sm" data-no>Từ chối</button>' + (q.tin.length ? '<button type="button" class="btn bg-gr sm" data-see>Xem tin kèm (' + q.tin.length + ')</button>' : '') + '</div><div data-seebox class="zl-grid"></div>' : '') + '</div>';
+      }).join('') : '<div class="zl-sub">Chưa có đề xuất.</div>';
+      [].forEach.call(box.querySelectorAll('[data-q]'), function (el) {
+        var q = r.list.filter(function (x) { return x.id === el.getAttribute('data-q'); })[0];
+        var ok = el.querySelector('[data-ok]'), no = el.querySelector('[data-no]'), see = el.querySelector('[data-see]');
+        if (ok) ok.onclick = function () { approve(q); };
+        if (no) no.onclick = function () { var ly = prompt('Lý do từ chối ' + q.id + ':'); if (ly === null) return; api('zl808Decide', { id: q.id, duyet: false, lyDo: ly }).then(loadAll).catch(fail); };
+        if (see) see.onclick = function () { var g = el.querySelector('[data-seebox]'); g.innerHTML = q.tin.map(function (id) { return '<div class="zl-it"><img data-zt="' + esc(id) + '" alt="tin chữ"></div>'; }).join(''); paintThumbs(g); };
+      });
+    }).catch(fail);
+  }
+  function approve(q) {
+    var m = modal('✔ Duyệt ' + esc(q.id) + ' — ' + esc(q.maMay), '<label>Tên hạng mục thêm vào kế hoạch</label><input type="text" data-ten value="' + esc(q.ten) + '"><label>Giờ công dự kiến</label><input type="number" min="0" step="0.5" data-gio value="' + esc(q.gio || 1) + '">', '<button type="button" class="btn bg-g" data-ok>Duyệt</button>');
+    m.q('[data-ok]').onclick = function () {
+      var b = this; b.disabled = true;
+      api('zl808Decide', { id: q.id, duyet: true, ten: m.q('[data-ten]').value, gio: m.q('[data-gio]').value }).then(function (r) { m.close(); tt('✅ Đã thêm vào kế hoạch' + (r.canhBao ? ' — ' + r.canhBao : ''), r.canhBao ? 'warn' : 'ok'); loadAll(); }).catch(function (e) { b.disabled = false; fail(e); });
+    };
+  }
+  function selected() { return S.list.filter(function (x) { return S.sel[x.id]; }).reverse(); }
+  function textOf(p) { return p.map(function (x) { return x.text; }).filter(Boolean).join('\n'); }
+
+  /* hộp « báo vào kế hoạch » / « đề xuất phát sinh » (pre = gợi ý của AI) */
+  function planForm(mode, picks, pre, done) {
+    pre = pre || {};
+    api('zl808Jobs').then(function (r) {
+      if (!r.list.length) return tt('Chưa có kế hoạch đang mở. Lập kế hoạch trước.', 'warn');
+      var ps = mode === 'ps', ids = picks.map(function (x) { return x.id; }), note = pre.noiDung != null ? pre.noiDung : textOf(picks), nImg = picks.filter(function (x) { return x.anh; }).length;
+      var m = modal(ps ? '➕ Đề xuất việc phát sinh' : '📌 Báo tiến độ vào kế hoạch',
+        '<div class="zl-sub">' + picks.length + ' tin đã chọn, ' + nImg + ' ảnh.</div><label>Kế hoạch</label><select data-kh><option value="">— Chọn —</option>' + r.list.map(function (j) { return '<option value="' + esc(j.id) + '">' + esc(j.maMay + ' · ' + (j.tieuDe || j.id) + ' · ' + j.tienDo + '%') + '</option>'; }).join('') + '</select>' +
+        (ps ? '<label>Tên công việc phát sinh</label><input type="text" data-ten value="' + esc(pre.ten || note.split('\n')[0].slice(0, 120)) + '"><label>Giờ công dự kiến</label><input type="number" min="0" step="0.5" data-gio value="1">'
+            : '<label>Hạng mục</label><select data-hm></select><label>Ảnh thuộc loại</label><select data-ph><option value="truoc">Hiện trạng chưa sửa chữa</option><option value="sau">Sau sửa chữa</option></select>') +
+        '<label>Nội dung</label><textarea rows="4" data-note>' + esc(note) + '</textarea>' + (ps ? '' : '<label><input type="checkbox" data-done> Hạng mục đã hoàn thành</label>'),
+        '<button type="button" class="btn bg-g" data-ok>' + (ps ? 'Gửi duyệt' : 'Đẩy vào kế hoạch') + '</button>');
+      var kh = m.q('[data-kh]'), hm = m.q('[data-hm]');
+      function fill() { if (!hm) return; var j = r.list.filter(function (x) { return x.id === kh.value; })[0]; hm.innerHTML = j ? j.hangMuc.map(function (h) { return '<option value="' + esc(h.id) + '">' + esc(h.stt + '. ' + (h.done ? '✅ ' : '') + h.ten) + '</option>'; }).join('') : ''; if (pre.itemId) hm.value = pre.itemId; }
+      kh.value = pre.planId || (r.list.length === 1 ? r.list[0].id : ''); fill(); kh.onchange = function () { pre.itemId = ''; fill(); };
+      if (pre.xong) { m.q('[data-done]').checked = true; m.q('[data-ph]').value = 'sau'; }
+      m.q('[data-ok]').onclick = function () {
+        if (!kh.value) return tt('Chọn kế hoạch', 'warn');
+        var b = this; b.disabled = true;
+        var req = ps ? api('zl808Propose', { planId: kh.value, ten: m.q('[data-ten]').value, moTa: m.q('[data-note]').value, gio: m.q('[data-gio]').value, boxIds: ids })
+                     : api('zl808Apply', { planId: kh.value, itemId: hm.value, phase: m.q('[data-ph]').value, note: m.q('[data-note]').value, done: m.q('[data-done]').checked, boxIds: ids });
+        req.then(function (x) {
+          m.close(); tt(ps ? '⏳ Đã gửi đề xuất ' + x.id : '✅ Đã vào kế hoạch — ' + x.tienDo + '%' + (x.canhBao ? ' · ' + x.canhBao : ''), x.canhBao ? 'warn' : 'ok');
+          if (done) done(); else loadAll();
+        }).catch(function (e) { b.disabled = false; fail(e); });
+      };
+    }).catch(fail);
+  }
+  function aiSort(picks) {
+    tt('🤖 AI đang đọc tin…');
+    api('zl808Suggest', { ids: picks.map(function (x) { return x.id; }) }).then(function (r) {
+      if (!r.deXuat.length) return tt('AI không thấy công việc nào trong các tin này', 'warn');
+      var m = modal('🤖 AI gợi ý — bấm từng dòng để kiểm tra rồi mới gửi', r.deXuat.map(function (d, i) { return '<div class="zl-row" style="border-top:1px solid #e2e8f0;padding:8px 0"><div style="flex:1"><b>' + (d.loai === 'tien_do' ? '📌 Tiến độ' : '➕ Phát sinh') + (d.xong ? ' · đã xong' : '') + '</b><div class="zl-tx">' + esc(d.noiDung || d.ten) + '</div></div><button type="button" class="btn bg-b sm" data-i="' + i + '">Kiểm tra &amp; gửi</button></div>'; }).join(''));
+      m.el.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-i]'); if (!b) return;
+        var d = r.deXuat[Number(b.getAttribute('data-i'))], sub = picks.filter(function (x) { return d.ids.indexOf(x.id) >= 0; });
+        planForm(d.loai === 'tien_do' ? 'apply' : 'ps', sub, { planId: d.planId, itemId: d.itemId, noiDung: d.noiDung, ten: d.ten, xong: d.xong }, function () { b.disabled = true; b.textContent = '✔ Đã gửi'; loadList(); loadReqs(); });
+      });
+    }).catch(fail);
+  }
+  function act(a) {
+    var p = selected(); if (!p.length) return tt('Chọn tin trong Hộp tin trước', 'warn');
+    if (a === 'apply' || a === 'ps') return planForm(a, p);
+    if (a === 'ai') return aiSort(p);
+    if (a === 'del') { if (confirm('Bỏ ' + p.length + ' tin đã chọn?')) api('zl808Discard', { ids: p.map(function (x) { return x.id; }) }).then(loadList).catch(fail); return; }
+    var text = textOf(p);
+    if (a === 'plan') { W.nav('v764Plan'); setTimeout(function () { var t = $('v764-in'); if (!t) return tt('Chưa mở được trang kế hoạch', 'warn'); if (text) insertText(t, text); }, 300); return; }
+    if (a === 'chat') {
+      var fab = $('cbFab'), panel = $('cbIn'); if (!panel) return tt('Trợ lý AI chưa sẵn sàng', 'warn');
+      if (fab && panel.offsetParent === null) fab.click();
+      setTimeout(function () {
+        if (text) insertText($('cbIn'), text);
+        var imgs = p.filter(function (x) { return x.anh; });
+        if (imgs.length && $('cbFile')) Promise.all(imgs.map(function (x) { return toFile(x.id); })).then(function (fs) { giveFiles($('cbFile'), fs); }).catch(fail);
+      }, 250);
+    }
+  }
+  function loadAll() { loadStatus(); loadList(); loadReqs(); }
+
+  function menu() {
+    if ($('ni-zl808')) return;
+    var after = D.querySelector('.nitem[onclick*="v763RepHub"]') || D.querySelector('.nitem'); if (!after) return;
+    var n = D.createElement('div'); n.className = 'nitem'; n.id = 'ni-zl808'; n.innerHTML = '<span style="width:18px;display:inline-block">📲</span>Zalo &amp; tiến độ';
+    n.onclick = function () { W.nav('zl808'); };
+    after.parentNode.insertBefore(n, after.nextSibling);
+  }
+  function start() {
+    var oldNav = W.nav;
+    if (typeof oldNav === 'function') W.nav = function (p) {
+      if (p === 'zl808') build();
+      /* nav() cũ tô sáng menu theo SỐ THỨ TỰ → tạm gỡ mục Zalo để không lệch */
+      var me = $('ni-zl808'), par = me && me.parentNode, next = me && me.nextSibling, r;
+      if (me) { me.classList.remove('on'); par.removeChild(me); }
+      try { r = oldNav.apply(this, arguments); } finally { if (me) par.insertBefore(me, next); }
+      if (p === 'zl808' && logged()) { if (me) me.classList.add('on'); loadAll(); }
+      return r;
+    };
+    menu(); floatBtn(); decorate();
+    var T = null; new MutationObserver(function () { clearTimeout(T); T = setTimeout(function () { menu(); decorate(); }, 200); }).observe(D.body, { childList: true, subtree: true });
+  }
+  if (D.readyState !== 'loading') start(); else D.addEventListener('DOMContentLoaded', start);
+  /* cho thanh đính kèm ảnh AI (lập kế hoạch, dự toán…): trả về File[] đã chọn */
+  function pickFiles(max) {
+    return new Promise(function (ok, no) {
+      picker('anh', function (p) { return Promise.all(p.slice(0, max).map(function (x) { return toFile(x.id); })).then(ok); }, function () { ok([]); });
+    });
+  }
+  W.V808 = { picker: picker, files: pickFiles, reload: loadAll, access: access };
+})();
+</script>
+<style id="v811-css">
+.sc-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:10px}
+.sc-h{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sc-tag{font-size:11px;font-weight:700;border-radius:999px;padding:2px 9px;background:#e2e8f0;color:#334155}
+.sc-tag.m{background:#fee2e2;color:#991b1b}.sc-tag.g{background:#fef3c7;color:#92400e}.sc-tag.b{background:#dbeafe;color:#1e40af}.sc-tag.x{background:#dcfce7;color:#166534}
+.sc-th{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sc-th>div{width:84px;height:84px;border-radius:8px;background:#f1f5f9;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;text-align:center}
+.sc-th img{width:100%;height:100%;object-fit:cover}
+.sc-act{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.sc-act select{border:1px solid #cbd5e1;border-radius:8px;padding:5px;font:inherit;max-width:190px}
+</style>
+<script id="v811-js">
+/* V811 — trang « Sự cố máy » (nhóm Zalo EGREEN BAO CAO VAN HANH_BDSC) */
+(function () {
+  'use strict';
+  var W = window, D = document, S = { list: [], can: false, users: [], f: 'mo' };
+  function $(id) { return D.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function tt(m, t) { try { W.toast(m, t || ''); } catch (e) { } }
+  function api(a, d) { return W.pvApi(a, d || {}).then(function (r) { if (r && r.ok === false) throw new Error(r.error || r.msg || 'Lỗi'); return r; }); }
+  function fail(e) { tt('❌ ' + (e && e.message || e), 'err'); }
+  function logged() { try { return typeof CU !== 'undefined' && !!CU; } catch (e) { return false; } }
+  var TT = { 'Mới': 'm', 'Đã giao': 'g', 'Có báo cáo BDSC': 'b', 'Theo dõi vận hành': 'b', 'Chưa xử lý được': 'm', 'Đã đóng': 'x' };
+  var OPEN = ['Mới', 'Đã giao', 'Có báo cáo BDSC', 'Chưa xử lý được'];
+
+  function build() {
+    if ($('pg-zl811')) return true;
+    var ref = $('pg-zl808') || $('pg-replist') || $('pg-newrep'); if (!ref) return false;
+    var pg = D.createElement('div'); pg.className = 'page'; pg.id = 'pg-zl811';
+    pg.innerHTML = '<div class="ph"><h1>🚨 Sự cố máy</h1><p>Tự lấy từ nhóm Zalo « EGREEN BAO CAO VAN HANH_BDSC ». Có báo cáo BDSC cho máy thì sự cố tự chuyển sang bước kết luận.</p></div>' +
+      '<div class="sc-card"><div class="sc-act" style="margin:0"><button type="button" class="btn sm bg-g" data-f="mo">Đang mở</button><button type="button" class="btn sm bg-gr" data-f="tat">Tất cả</button><button type="button" class="btn sm bg-gr" id="sc-rl">🔄</button><span class="zl-sub" id="sc-st" style="flex:1"></span></div></div><div id="sc-list"></div>';
+    ref.parentNode.appendChild(pg);
+    pg.querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { S.f = b.getAttribute('data-f'); pg.querySelectorAll('[data-f]').forEach(function (x) { x.className = 'btn sm ' + (x === b ? 'bg-g' : 'bg-gr'); }); paint(); }; });
+    $('sc-rl').onclick = load;
+    $('sc-list').onclick = onClick; $('sc-list').onchange = onChange;
+    return true;
+  }
+  function load() {
+    api('zl811List').then(function (r) {
+      S.list = r.list || []; S.can = !!r.can || !!r.canManage; S.users = r.users || [];
+      $('sc-st').textContent = (r.ready ? '' : '⚠️ Chưa kết nối OA (xem hướng dẫn cài V809/V811). ') + (r.sendErr ? '⚠️ Gửi tin vào nhóm lỗi: ' + r.sendErr : '');
+      paint();
+    }).catch(fail);
+  }
+  function paint() {
+    var box = $('sc-list'); if (!box) return;
+    var rows = S.list.filter(function (x) { return S.f === 'tat' || OPEN.indexOf(x.tt) >= 0; });
+    box.innerHTML = rows.length ? rows.map(card).join('') : '<div class="zl-sub" style="padding:12px">Chưa có sự cố.</div>';
+    rows.forEach(function (x) { x.files.forEach(function (f) { if (f.t === 'anh') thumb(x.id, f.i); }); });
+  }
+  function card(x) {
+    var mgr = S.can, opts = '<option value="">— chưa giao —</option>' + S.users.map(function (u) { return '<option value="' + esc(u.u) + '"' + (u.u === x.xl ? ' selected' : '') + '>' + esc(u.ten) + '</option>'; }).join('');
+    return '<div class="sc-card" data-id="' + esc(x.id) + '"><div class="sc-h"><b>' + esc(x.id) + ' · ' + esc(x.may) + '</b><span class="sc-tag ' + (TT[x.tt] || '') + '">' + esc(x.tt) + '</span><span class="zl-sub">' + esc(x.trai) + ' · ' + esc(x.luc) + ' (' + esc(x.tuoi) + ') · ' + esc(x.nguoi) + '</span></div>' +
+      '<div style="margin-top:6px;white-space:pre-wrap">' + esc(x.mota) + '</div>' +
+      '<div class="zl-sub" style="margin-top:4px">Hiện tượng: <b>' + esc(x.tenht || '—') + '</b>' + (x.maht ? ' (' + esc(x.maht) + ')' : '') + ' · <span style="color:' + (x.xt === 'Chờ duyệt mã mới' ? '#b91c1c' : '#166534') + '">' + esc(x.xt) + '</span>' +
+      (x.xlTen ? ' · Người xử lý: <b>' + esc(x.xlTen) + '</b>' : '') + (x.bc ? ' · Báo cáo BDSC: <b>' + esc(x.bc) + '</b>' : '') + (x.kl ? ' · Kết luận: ' + esc(x.kl) : '') + '</div>' +
+      (x.files.length ? '<div class="sc-th">' + x.files.map(function (f) { return '<div data-open="' + x.id + '|' + f.i + '|' + f.t + '" id="th-' + esc(x.id) + '-' + f.i + '">' + (f.t === 'video' ? '🎬 Video' : '…') + '</div>'; }).join('') + '</div>' : '') +
+      (mgr ? '<div class="sc-act"><select data-as="' + esc(x.id) + '">' + opts + '</select>' +
+        (x.xt === 'Chờ duyệt mã mới' ? '<button type="button" class="btn sm bg-g" data-ap="' + esc(x.id) + '">✔ Duyệt mã mới</button>' : '') +
+        (OPEN.indexOf(x.tt) >= 0 ? ['Đã xử lý xong', 'Theo dõi vận hành', 'Chưa xử lý được'].map(function (k) { return '<button type="button" class="btn sm bg-gr" data-kl="' + esc(x.id) + '|' + k + '">' + k + '</button>'; }).join('') : '') + '</div>' : '') + '</div>';
+  }
+  var cache = {};
+  function fetchFile(id, i, thumbOnly) {
+    var k = id + '|' + i + '|' + (thumbOnly ? 1 : 0); if (cache[k]) return Promise.resolve(cache[k]);
+    return api('zl811File', { id: id, i: i, thumb: thumbOnly ? 1 : 0 }).then(function (r) { cache[k] = r; return r; });
+  }
+  function thumb(id, i) {
+    fetchFile(id, i, true).then(function (r) { var el = $('th-' + id + '-' + i); if (el && r.b64) el.innerHTML = '<img src="data:' + r.mime + ';base64,' + r.b64 + '">'; else if (el) el.textContent = '🖼 mở'; }).catch(function () { var el = $('th-' + id + '-' + i); if (el) el.textContent = '🖼'; });
+  }
+  function onClick(e) {
+    var o = e.target.closest('[data-open]'), ap = e.target.closest('[data-ap]'), kl = e.target.closest('[data-kl]');
+    if (o) {
+      var p = o.getAttribute('data-open').split('|');
+      fetchFile(p[0], p[1], false).then(function (r) {
+        if (r.link && !r.b64) { W.open(r.link, '_blank', 'noopener'); return; }
+        var ov = D.createElement('div'); ov.className = 'zl-ov'; ov.innerHTML = '<div class="zl-box" style="text-align:center">' + (p[2] === 'video' ? '<video controls autoplay style="max-width:100%" src="data:' + r.mime + ';base64,' + r.b64 + '"></video>' : '<img style="max-width:100%" src="data:' + r.mime + ';base64,' + r.b64 + '">') + '<div><button type="button" class="btn sm bg-gr">Đóng</button></div></div>';
+        ov.onclick = function (ev) { if (ev.target === ov || ev.target.tagName === 'BUTTON') ov.remove(); }; D.body.appendChild(ov);
+      }).catch(fail);
+    } else if (ap) {
+      ap.disabled = true; api('zl811Approve', { id: ap.getAttribute('data-ap') }).then(function (r) { tt(r.msg || '✅ Đã duyệt', 'ok'); load(); }).catch(function (er) { ap.disabled = false; fail(er); });
+    } else if (kl) {
+      var q = kl.getAttribute('data-kl').split('|'); kl.disabled = true;
+      api('zl811Conclude', { id: q[0], kl: q[1] }).then(function () { tt('✅ Đã ghi kết luận', 'ok'); load(); }).catch(function (er) { kl.disabled = false; fail(er); });
+    }
+  }
+  function onChange(e) {
+    var s = e.target.closest('[data-as]'); if (!s) return;
+    api('zl811Assign', { id: s.getAttribute('data-as'), username: s.value }).then(function () { tt('✅ Đã giao việc', 'ok'); load(); }).catch(function (er) { fail(er); load(); });
+  }
+  function menu() {
+    if ($('ni-zl811')) return;
+    var after = $('ni-zl808') || D.querySelector('.nitem'); if (!after) return;
+    var n = D.createElement('div'); n.className = 'nitem'; n.id = 'ni-zl811'; n.innerHTML = '<span style="width:18px;display:inline-block">🚨</span>Sự cố máy';
+    n.onclick = function () { W.nav('zl811'); };
+    after.parentNode.insertBefore(n, after.nextSibling);
+  }
+  function start() {
+    var oldNav = W.nav;
+    if (typeof oldNav === 'function') W.nav = function (p) {
+      if (p === 'zl811') build();
+      var me = $('ni-zl811'), par = me && me.parentNode, next = me && me.nextSibling, r;
+      if (me) { me.classList.remove('on'); par.removeChild(me); }
+      try { r = oldNav.apply(this, arguments); } finally { if (me) par.insertBefore(me, next); }
+      if (p === 'zl811' && logged()) { if (me) me.classList.add('on'); load(); }
+      return r;
+    };
+    menu();
+    var T = null; new MutationObserver(function () { clearTimeout(T); T = setTimeout(menu, 250); }).observe(D.body, { childList: true, subtree: true });
+  }
+  if (D.readyState !== 'loading') start(); else D.addEventListener('DOMContentLoaded', start);
+  W.V811 = { reload: load };
 })();
 </script>
 </body>
